@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation type="unfinished">清除服务器历史记录</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">由您的组织管理</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -1099,6 +1103,10 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>浏览配置文件</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">由您的组织管理</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation type="unfinished">启动时启用锁定到计算机</translation>
     </message>
@@ -1232,6 +1240,10 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Verbose debug output</source>
         <translation>详细调试输出</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">由您的组织管理</translation>
     </message>
     <message>
         <source>Automatic</source>
