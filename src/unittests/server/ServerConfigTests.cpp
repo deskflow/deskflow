@@ -7,7 +7,12 @@
 
 #include "ServerConfigTests.h"
 
+#include "common/Settings.h"
 #include "server/Config.h"
+
+#include <QTemporaryDir>
+
+#include <sstream>
 
 class OnlySystemFilter : public InputFilter::Condition
 {
@@ -29,6 +34,11 @@ public:
 };
 
 using namespace deskflow::server;
+
+void ServerConfigTests::initTestCase()
+{
+  m_arch.init();
+}
 
 void ServerConfigTests::equalityCheck()
 {
@@ -159,6 +169,23 @@ void ServerConfigTests::equalityCheck_diff_neighbours3()
   QVERIFY(b.addComputer("computerC"));
   QVERIFY(b.connect("computerA", Direction::Bottom, 0.0f, 0.5f, "computerC", 0.5f, 1.0f));
   QVERIFY(a != b);
+}
+
+void ServerConfigTests::read_withoutOptionsSection()
+{
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  Settings::setSettingsFile(dir.filePath("Deskflow.conf"));
+  Settings::setValue(Settings::Server::EnableClipboard, false);
+
+  Config config(nullptr);
+  std::istringstream stream("section: links\nend\n");
+  stream >> config;
+
+  const auto *options = config.getOptions("");
+  QVERIFY(options != nullptr);
+  QVERIFY(options->contains(kOptionClipboardSharing));
+  QCOMPARE(options->at(kOptionClipboardSharing), 0);
 }
 
 QTEST_MAIN(ServerConfigTests)

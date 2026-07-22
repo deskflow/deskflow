@@ -132,6 +132,7 @@ private:
   void showConfigureClient();
   void restoreWindow();
   void setupControls();
+  void applyManagedLocks();
   void showFirstConnectedMessage();
   void updateStatus();
   void showAndActivate();

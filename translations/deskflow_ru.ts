@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation type="unfinished">Очистить историю серверов</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Управляется вашей организацией</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -747,6 +751,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Управляется вашей организацией</translation>
+    </message>
 </context>
 <context>
     <name>NewComputerWidget</name>
@@ -1095,6 +1103,10 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>Выбор файла конфигурации</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Управляется вашей организацией</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation>Включать привязку к компьютеру при запуске</translation>
     </message>
@@ -1228,6 +1240,10 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Verbose debug output</source>
         <translation>Подробный вывод отладки</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Управляется вашей организацией</translation>
     </message>
     <message>
         <source>Automatic</source>

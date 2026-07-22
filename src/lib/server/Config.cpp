@@ -460,6 +460,8 @@ void Config::read(ConfigReadContext &context)
       throw ServerConfigReadException(context, "duplicate computer name \"%{1}\"", computerName);
     }
   }
+  // Read here rather than with the options section, as a file without that section would skip them
+  tmp.loadGlobalOptions(context);
   while (context.getStream()) {
     tmp.readSection(context);
   }
@@ -532,7 +534,7 @@ void Config::readSection(ConfigReadContext &s)
   }
 }
 
-void Config::readSectionOptions(ConfigReadContext &s)
+void Config::loadGlobalOptions(const ConfigReadContext &s)
 {
   if (Settings::value(Settings::Server::EnableHeartbeat).toBool()) {
     addOption("", kOptionHeartbeat, Settings::value(Settings::Server::Heartbeat).toInt());
@@ -565,7 +567,10 @@ void Config::readSectionOptions(ConfigReadContext &s)
   } catch (SocketAddressException &e) {
     throw ServerConfigReadException(s, std::string("invalid address argument ") + e.what());
   }
+}
 
+void Config::readSectionOptions(ConfigReadContext &s)
+{
   std::string line;
   while (s.readLine(line)) {
     if (line == "end") {

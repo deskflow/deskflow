@@ -394,6 +394,11 @@ public:
   //@}
 
 private:
+  /**
+   * @brief Loads the server options and listen address from Settings.
+   * @param s The context being read, used to report errors.
+   */
+  void loadGlobalOptions(const ConfigReadContext &s);
   void readSection(ConfigReadContext &);
   void readSectionOptions(ConfigReadContext &);
   void readSectionScreens(ConfigReadContext &);

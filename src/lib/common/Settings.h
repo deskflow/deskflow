@@ -197,6 +197,17 @@ public:
   static QVariant value(const QString &key = QString());
   static void restoreDefaultSettings();
   static QVariant defaultValue(const QString &key);
+
+  /**
+   * @brief The value a control should show once its setting is restored to default.
+   *
+   * An enforced setting cannot be reset, so it keeps the enforced value. This is separate from defaultValue()
+   * because the core writes its generated server config to the default path, which must never be an enforced one.
+   *
+   * @param key The settings key.
+   * @return the enforced value if the key is managed, otherwise its default.
+   */
+  static QVariant valueOnReset(const QString &key);
   static bool isServerConfigFileReadable();
   static bool isWritable();
   static bool isPortableMode();
@@ -211,6 +222,14 @@ public:
   static NetworkProtocol networkProtocol();
   static void save(bool emitSaving = true);
   static QStringList validKeys();
+
+  /**
+   * @brief Checks if a setting is enforced by an administrator policy.
+   * Defined per platform; only platforms with a policy backend can return true.
+   * @param key The settings key to check.
+   * @return true if the setting is enforced and may not be changed.
+   */
+  static bool isManaged(const QString &key);
   static QStringList validGroups();
   static QString portableSettingsFile();
   static void removeUnknownComputers(const QStringList &knownComputers);
@@ -254,6 +273,14 @@ private:
    * Checks if the changed settings is now read only
    */
   void checkIfSettingsWritableChange();
+
+  /**
+   * @brief Gets the value an administrator policy enforces for a setting.
+   * Defined per platform alongside isManaged().
+   * @param key The settings key to look up.
+   * @return The enforced value, or an invalid QVariant if there is none.
+   */
+  static QVariant managedValue(const QString &key);
 
   QSettings *m_settings = nullptr;
   QSettings *m_stateSettings = nullptr;

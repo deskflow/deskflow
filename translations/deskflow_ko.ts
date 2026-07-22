@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation type="unfinished">서버 기록 지우기</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">조직에서 관리함</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -747,6 +751,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">조직에서 관리함</translation>
+    </message>
 </context>
 <context>
     <name>NewComputerWidget</name>
@@ -1097,6 +1105,10 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>설정 파일 찾아보기</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">조직에서 관리함</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation>시작 시 컴퓨터 잠금 사용</translation>
     </message>
@@ -1230,6 +1242,10 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Verbose debug output</source>
         <translation>상세 디버그 출력</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">조직에서 관리함</translation>
     </message>
     <message>
         <source>Automatic</source>
