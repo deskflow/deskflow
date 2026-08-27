@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -19,6 +19,7 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
 #include <map>
 #include <memory>
@@ -104,6 +105,23 @@ protected:
   IKeyState *getKeyState() const override;
 
 private:
+  friend class OSXLocalInputTests;
+
+  static bool isLocalPointerInput(CGEventType type, CGEventRef event)
+  {
+    switch (type) {
+    case kCGEventMouseMoved:
+    case kCGEventLeftMouseDragged:
+    case kCGEventRightMouseDragged:
+    case kCGEventOtherMouseDragged:
+      // Deskflow posts synthetic input at the HID tap too. Physical input
+      // has no source process; do not reveal the cursor for injected input.
+      return event && CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) == 0;
+    default:
+      return false;
+    }
+  }
+
   bool updateComputerShape();
   bool updateComputerShape(const CGDirectDisplayID, const CGDisplayChangeSummaryFlags);
   void postMouseEvent(CGPoint &) const;
@@ -251,6 +269,9 @@ private:
   std::vector<MouseButtonEventMapType> MouseButtonEventMap;
 
   bool m_cursorHidden;
+  uint64_t m_cursorHideGeneration = 0;
+  // Only this value is shared with the HID tap. Zero disables local recovery.
+  std::atomic<uint64_t> m_localPointerGeneration{0};
 
   // keyboard stuff
   OSXKeyState *m_keyState;
