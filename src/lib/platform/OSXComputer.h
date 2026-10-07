@@ -251,6 +251,11 @@ private:
   std::vector<MouseButtonEventMapType> MouseButtonEventMap;
 
   bool m_cursorHidden;
+  CGPoint m_parkedCursor = CGPointZero;
+  int m_warpPendingEvents = 0;
+  static constexpr int WarpPendingEventLimit = 5;
+  int m_rehideAttempts = 0;
+  CGPoint m_warpDelta = CGPointZero;
 
   // keyboard stuff
   OSXKeyState *m_keyState;
