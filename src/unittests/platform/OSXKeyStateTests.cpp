@@ -55,6 +55,36 @@ void OSXKeyStateTests::mapModifiersFromOSX_OSXMask()
   QCOMPARE(outMask, KeyModifierNumLock);
 }
 
+void OSXKeyStateTests::mapKeyFromEvent_kanaKey_data()
+{
+  QTest::addColumn<std::vector<std::string>>("layouts");
+  QTest::addColumn<KeyID>("expected");
+
+  QTest::newRow("no korean") << std::vector<std::string>{"en"} << kKeyHenkan;
+  QTest::newRow("korean") << std::vector<std::string>{"en", "ko"} << kKeyHangul;
+  QTest::newRow("japanese") << std::vector<std::string>{"en", "ja"} << kKeyHenkan;
+  QTest::newRow("korean and japanese") << std::vector<std::string>{"ko", "ja"} << kKeyHenkan;
+}
+
+void OSXKeyStateTests::mapKeyFromEvent_kanaKey()
+{
+  QFETCH(std::vector<std::string>, layouts);
+  QFETCH(KeyID, expected);
+
+  deskflow::KeyMap keyMap;
+  EventQueue eventQueue;
+  OSXKeyState keyState(&eventQueue, keyMap, layouts, true);
+
+  CGEventRef event = CGEventCreateKeyboardEvent(nullptr, kVK_JIS_Kana, true);
+  OSXKeyState::KeyIDs ids;
+  KeyModifierMask mask = 0;
+  keyState.mapKeyFromEvent(ids, &mask, event);
+  CFRelease(event);
+
+  QCOMPARE(ids.size(), size_t(1));
+  QCOMPARE(ids.front(), expected);
+}
+
 void OSXKeyStateTests::fakePollShift()
 {
   deskflow::KeyMap keyMap;
