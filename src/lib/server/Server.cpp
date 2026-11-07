@@ -145,6 +145,8 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       ((m_primaryClient->getToggleMask() & KeyModifierScrollLock) || m_defaultLockToComputerState)) {
     LOG_INFO("cursor lock is on, locking cursor to computer");
     m_lockedToComputer = true;
+    std::scoped_lock lock(m_lockWarningMutex);
+    m_shownLockWarning = false;
   }
 }
 
@@ -371,7 +373,9 @@ bool Server::isLockedToComputer() const
 
   // locked if we say we're locked
   if (isLockedToComputerServer()) {
-    if (!m_defaultLockToComputerState) {
+    std::scoped_lock lock(m_lockWarningMutex);
+    if (!m_shownLockWarning) {
+      m_shownLockWarning = true;
       LOG_INFO("cursor is locked to computer, check scroll lock key");
     }
     return true;
@@ -1428,6 +1432,8 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
   // enter new state
   if (newState != m_lockedToComputer) {
     m_lockedToComputer = newState;
+    std::scoped_lock lock(m_lockWarningMutex);
+    m_shownLockWarning = false;
     LOG_INFO("cursor %s current computer", m_lockedToComputer ? "locked to" : "unlocked from");
 
     m_primaryClient->reconfigure(getActivePrimarySides());
