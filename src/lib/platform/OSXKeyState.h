@@ -150,13 +150,12 @@ private:
     KeyButtonOffset = 1
   };
 
-  using GroupMap = std::map<CFDataRef, int32_t>;
   using VirtualKeyMap = std::map<uint32_t, KeyID>;
 
   VirtualKeyMap m_virtualKeyMap;
   mutable uint32_t m_deadKeyState;
   AutoCFArray m_groups{nullptr, CFRelease};
-  GroupMap m_groupMap;
+  std::vector<AutoCFString> m_groupIds;
   bool m_shiftPressed;
   bool m_controlPressed;
   bool m_altPressed;

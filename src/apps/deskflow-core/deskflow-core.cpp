@@ -19,6 +19,9 @@
 
 #if defined(Q_OS_WIN)
 #include "arch/win32/ArchMiscWindows.h"
+#elif defined(Q_OS_MACOS)
+#include "platform/OSXInputSource.h"
+#include <QEventLoop>
 #endif
 
 #include <QApplication>
@@ -127,11 +130,25 @@ int main(int argc, char **argv)
   );
   ipcServer->listen();
 
+#if defined(Q_OS_MACOS)
+  deskflow::mac::initializeInputSourceCache();
+#endif
+
   QThread coreThread;
   QObject::connect(&coreThread, &QThread::finished, &app, &QApplication::quit);
   coreApp->run(coreThread);
 
   int exitCode = QApplication::exec();
+#if defined(Q_OS_MACOS)
+  // Finish an externally requested shutdown while the main queue is still serviced.
+  // A worker can be completing a synchronous input-source operation.
+  QEventLoop shutdownLoop;
+  QObject::connect(&coreThread, &QThread::finished, &shutdownLoop, &QEventLoop::quit);
+  if (coreThread.isRunning()) {
+    coreApp->quit();
+    shutdownLoop.exec();
+  }
+#endif
   coreThread.wait();
 
   if (exitCode == s_exitSuccess) {

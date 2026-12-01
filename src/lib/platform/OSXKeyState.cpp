@@ -8,6 +8,7 @@
 #include "platform/OSXKeyState.h"
 #include "arch/Arch.h"
 #include "base/Log.h"
+#include "platform/OSXInputSource.h"
 #include "platform/OSXKeyLayoutResource.h"
 #include "platform/OSXMediaKeySupport.h"
 
@@ -182,33 +183,6 @@ bool isModifier(uint8_t virtualKey)
   return (modifiers.find(virtualKey) != modifiers.end());
 }
 
-AutoTISInputSourceRef copyKeyboardLayoutForKeyTranslation()
-{
-  std::lock_guard<std::mutex> lock(g_tisMutex);
-
-  AutoTISInputSourceRef keyboardLayout(TISCopyCurrentKeyboardLayoutInputSource(), CFRelease);
-  AutoTISInputSourceRef inputSource(TISCopyCurrentKeyboardInputSource(), CFRelease);
-
-  const bool inputSourceHasLayout =
-      inputSource && TISGetInputSourceProperty(inputSource.get(), kTISPropertyUnicodeKeyLayoutData) != nullptr;
-
-  CFBooleanRef isSelectCapable = nullptr;
-  if (keyboardLayout) {
-    isSelectCapable =
-        (CFBooleanRef)TISGetInputSourceProperty(keyboardLayout.get(), kTISPropertyInputSourceIsSelectCapable);
-  }
-  const bool keyboardLayoutIsSelectCapable = isSelectCapable && CFBooleanGetValue(isSelectCapable);
-
-  if (inputSource && keyboardLayout && !inputSourceHasLayout && !keyboardLayoutIsSelectCapable) {
-    AutoTISInputSourceRef asciiKeyboardLayout(TISCopyCurrentASCIICapableKeyboardLayoutInputSource(), CFRelease);
-    if (asciiKeyboardLayout) {
-      return asciiKeyboardLayout;
-    }
-  }
-
-  return keyboardLayout;
-}
-
 } // namespace
 
 //
@@ -332,18 +306,9 @@ KeyButton OSXKeyState::mapKeyFromEvent(KeyIDs &ids, KeyModifierMask *maskOut, CG
     return mapVirtualKeyToKeyButton(vkCode);
   }
 
-  // get keyboard info
-  AutoTISInputSourceRef currentKeyboardLayout = copyKeyboardLayoutForKeyTranslation();
-  CFDataRef ref = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    if (currentKeyboardLayout)
-      ref = (CFDataRef)TISGetInputSourceProperty(currentKeyboardLayout.get(), kTISPropertyUnicodeKeyLayoutData);
-  }
-
-  if (!currentKeyboardLayout) {
+  const auto inputSource = deskflow::mac::currentInputSource();
+  if (!inputSource->translationLayout)
     return kKeyNone;
-  }
 
   // get the event modifiers and remove the command and control
   // keys.  note if we used them though.
@@ -371,7 +336,7 @@ KeyButton OSXKeyState::mapKeyFromEvent(KeyIDs &ids, KeyModifierMask *maskOut, CG
   }
 
   // translate via uchr resource
-  const UCKeyboardLayout *layout = (const UCKeyboardLayout *)CFDataGetBytePtr(ref);
+  const UCKeyboardLayout *layout = (const UCKeyboardLayout *)CFDataGetBytePtr(inputSource->translationLayout.get());
   const bool layoutValid = (layout != nullptr);
 
   if (layoutValid) {
@@ -472,18 +437,12 @@ KeyModifierMask OSXKeyState::pollActiveModifiers() const
 
 int32_t OSXKeyState::pollActiveGroup() const
 {
-  AutoTISInputSourceRef keyboardLayout(nullptr, CFRelease);
-  CFDataRef id = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    keyboardLayout = AutoTISInputSourceRef(TISCopyCurrentKeyboardLayoutInputSource(), CFRelease);
-    if (keyboardLayout)
-      id = (CFDataRef)TISGetInputSourceProperty(keyboardLayout.get(), kTISPropertyInputSourceID);
-  }
-
-  GroupMap::const_iterator i = m_groupMap.find(id);
-  if (i != m_groupMap.end()) {
-    return i->second;
+  const auto inputSource = deskflow::mac::currentInputSource();
+  if (inputSource->layoutId) {
+    for (size_t group = 0; group < m_groupIds.size(); ++group) {
+      if (m_groupIds[group] && CFEqual(inputSource->layoutId.get(), m_groupIds[group].get()))
+        return static_cast<int32_t>(group);
+    }
   }
 
   LOG_WARN("can't get the active group, use the first group instead");
@@ -507,52 +466,35 @@ void OSXKeyState::pollPressedKeys(KeyButtonSet &pressedKeys) const
 
 void OSXKeyState::getKeyMap(deskflow::KeyMap &keyMap)
 {
-  // update keyboard groups
-  int32_t numGroups{0};
-  if (getGroups(m_groups)) {
-    m_groupMap.clear();
-    numGroups = CFArrayGetCount(m_groups.get());
-    for (int32_t g = 0; g < numGroups; ++g) {
-      TISInputSourceRef keyboardLayout = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), g);
-      CFDataRef id = nullptr;
-      {
-        std::lock_guard<std::mutex> lock(g_tisMutex);
-        id = (CFDataRef)TISGetInputSourceProperty(keyboardLayout, kTISPropertyInputSourceID);
-      }
-      m_groupMap[id] = g;
+  std::vector<AutoCFData> resources;
+  deskflow::mac::withInputSourceOnMainThread([&] {
+    if (!getGroups(m_groups))
+      return;
+
+    m_groupIds.clear();
+    const auto groupCount = CFArrayGetCount(m_groups.get());
+    for (CFIndex group = 0; group < groupCount; ++group) {
+      auto keyboard = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), group);
+      auto id = static_cast<CFStringRef>(TISGetInputSourceProperty(keyboard, kTISPropertyInputSourceID));
+      auto data = static_cast<CFDataRef>(TISGetInputSourceProperty(keyboard, kTISPropertyUnicodeKeyLayoutData));
+      m_groupIds.emplace_back(id ? CFStringCreateCopy(kCFAllocatorDefault, id) : nullptr, CFRelease);
+      resources.emplace_back(data ? CFDataCreateCopy(kCFAllocatorDefault, data) : nullptr, CFRelease);
     }
-  }
+  });
 
-  uint32_t keyboardType = LMGetKbdType();
-  for (int32_t g = 0; g < numGroups; ++g) {
-    // add special keys
-    getKeyMapForSpecialKeys(keyMap, g);
-
-    const void *resource;
-    bool layoutValid = false;
-
-    // add regular keys from the layout's key data
-    TISInputSourceRef keyboardLayout = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), g);
-    CFDataRef resourceRef = nullptr;
-    {
-      std::lock_guard<std::mutex> lock(g_tisMutex);
-      resourceRef = (CFDataRef)TISGetInputSourceProperty(keyboardLayout, kTISPropertyUnicodeKeyLayoutData);
-    }
-
-    layoutValid = resourceRef != nullptr;
-    if (layoutValid)
-      resource = CFDataGetBytePtr(resourceRef);
-
-    if (layoutValid) {
-      OSXKeyLayoutResource keyResource(resource, keyboardType);
+  const auto keyboardType = LMGetKbdType();
+  for (size_t group = 0; group < resources.size(); ++group) {
+    const auto groupIndex = static_cast<int32_t>(group);
+    getKeyMapForSpecialKeys(keyMap, groupIndex);
+    if (const auto &resource = resources[group]) {
+      OSXKeyLayoutResource keyResource(CFDataGetBytePtr(resource.get()), keyboardType);
       if (keyResource.isValid()) {
-        LOG_VERBOSE("using key layout for group %d", g);
-        getKeyMap(keyMap, g, keyResource);
+        LOG_VERBOSE("using key layout for group %d", groupIndex);
+        getKeyMap(keyMap, groupIndex, keyResource);
         continue;
       }
     }
-
-    LOG_VERBOSE("no keyboard resource for group %d", g);
+    LOG_VERBOSE("no keyboard resource for group %d", groupIndex);
   }
 }
 
@@ -935,13 +877,8 @@ bool OSXKeyState::getGroups(AutoCFArray &groups) const
   AutoCFDictionary dict(
       CFDictionaryCreate(nullptr, (const void **)keys, (const void **)values, 1, nullptr, nullptr), CFRelease
   );
-  AutoCFArray kbds(nullptr, CFRelease);
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    kbds = AutoCFArray(TISCreateInputSourceList(dict.get(), false), CFRelease);
-  }
-
-  if (CFArrayGetCount(kbds.get()) > 0) {
+  AutoCFArray kbds(TISCreateInputSourceList(dict.get(), false), CFRelease);
+  if (kbds && CFArrayGetCount(kbds.get()) > 0) {
     groups = std::move(kbds);
   } else {
     LOG_VERBOSE("can't get keyboard layouts");
@@ -953,29 +890,27 @@ bool OSXKeyState::getGroups(AutoCFArray &groups) const
 
 void OSXKeyState::setGroup(int32_t group)
 {
-  TISInputSourceRef keyboardLayout = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), group);
-  if (!keyboardLayout) {
-    LOG_WARN("needed keyboard layout is null");
-    return;
-  }
-  CFBooleanRef canBeSetted = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    AutoTISInputSourceRef source(TISCopyCurrentKeyboardInputSource(), CFRelease);
-    if (source)
-      canBeSetted = (CFBooleanRef)TISGetInputSourceProperty(source.get(), kTISPropertyInputSourceIsEnableCapable);
-  }
-  if (!canBeSetted) {
-    LOG_WARN("needed keyboard layout is disabled for programmatically selection");
+  if (!m_groups || group < 0 || group >= CFArrayGetCount(m_groups.get())) {
+    LOG_WARN("needed keyboard layout is missing");
     return;
   }
 
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    if (TISSelectInputSource(keyboardLayout) != noErr) {
-      LOG_WARN("failed to set needed keyboard layout");
+  bool attempted = false;
+  deskflow::mac::withInputSourceOnMainThread([&] {
+    auto keyboard = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), group);
+    AutoTISInputSourceRef source(TISCopyCurrentKeyboardInputSource(), CFRelease);
+    if (!source || !TISGetInputSourceProperty(source.get(), kTISPropertyInputSourceIsEnableCapable)) {
+      LOG_WARN("needed keyboard layout is disabled for programmatically selection");
+      return;
     }
-  }
+
+    attempted = true;
+    if (TISSelectInputSource(keyboard) != noErr)
+      LOG_WARN("failed to set needed keyboard layout");
+    deskflow::mac::refreshInputSourceCache();
+  });
+  if (!attempted)
+    return;
 
   LOG_VERBOSE("keyboard layout change to %d", group);
 
