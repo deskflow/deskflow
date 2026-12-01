@@ -72,6 +72,7 @@ KeyID OSXKeyLayoutResource::getKey(uint32_t table, uint32_t button) const
     if (deadKeyState == 0) {
       return kKeyNone;
     }
+    UInt32 compositionState = deadKeyState;
     UniChar spaceChars[4] = {0};
     UniCharCount spaceCount = 0;
     status = UCKeyTranslate(
@@ -80,6 +81,20 @@ KeyID OSXKeyLayoutResource::getKey(uint32_t table, uint32_t button) const
     );
     if (status != noErr || spaceCount != 1) {
       return kKeyNone;
+    }
+    // U.S. International - PC uses a quotation mark as the spacing form
+    // of its dead diaeresis. Check the composition to distinguish it from
+    // a dead double acute with the same spacing form.
+    if (spaceChars[0] == '"') {
+      UniChar composed[4] = {0};
+      UniCharCount composedCount = 0;
+      status = UCKeyTranslate(
+          m_layout, kVK_ANSI_A, kUCKeyActionDown, 0, m_keyboardType, 0, &compositionState,
+          sizeof(composed) / sizeof(composed[0]), &composedCount, composed
+      );
+      if (status == noErr && composedCount == 1 && composed[0] == u'\u00e4') {
+        return kKeyDeadDiaeresis;
+      }
     }
     return deskflow::KeyMap::getDeadKey(unicharToKeyID(spaceChars[0]));
   }
