@@ -151,7 +151,7 @@ void MSWindowsHook::setMode(EHookMode mode)
 
 bool MSWindowsHook::getPhysicalKeyState(BYTE keys[MSWindowsHook::kVirtualKeyCount])
 {
-  std::lock_guard<std::mutex> lock(g_keyStateMutex);
+  std::scoped_lock lock(g_keyStateMutex);
   if (g_keyStateValid) {
     std::memcpy(keys, g_keyState, sizeof(g_keyState));
   }
@@ -168,7 +168,7 @@ static void keyboardGetState(BYTE keys[MSWindowsHook::kVirtualKeyCount], DWORD v
     return;
   }
 
-  std::lock_guard<std::mutex> lock(g_keyStateMutex);
+  std::scoped_lock lock(g_keyStateMutex);
 
   // Keep track of key state on our own in case GetAsyncKeyState() fails
   g_keyState[vkCode] = kf_up ? 0 : 0x80;
@@ -724,7 +724,7 @@ int MSWindowsHook::uninstall()
     g_getMessage = nullptr;
   }
 
-  std::lock_guard<std::mutex> lock(g_keyStateMutex);
+  std::scoped_lock lock(g_keyStateMutex);
   std::memset(g_keyState, 0, sizeof(g_keyState));
   g_keyStateValid = false;
 
