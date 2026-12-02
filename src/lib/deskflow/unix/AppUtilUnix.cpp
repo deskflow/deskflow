@@ -49,7 +49,7 @@ std::vector<std::string> AppUtilUnix::getKeyboardLayoutList()
   );
   AutoCFArray kbds(nullptr, CFRelease);
   {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
+    std::scoped_lock lock(g_tisMutex);
     kbds = AutoCFArray(TISCreateInputSourceList(dict.get(), false), CFRelease);
   }
 
@@ -57,7 +57,7 @@ std::vector<std::string> AppUtilUnix::getKeyboardLayoutList()
     TISInputSourceRef keyboardLayout = (TISInputSourceRef)CFArrayGetValueAtIndex(kbds.get(), i);
     CFArrayRef layoutLanguages = nullptr;
     {
-      std::lock_guard<std::mutex> lock(g_tisMutex);
+      std::scoped_lock lock(g_tisMutex);
       layoutLanguages = (CFArrayRef)TISGetInputSourceProperty(keyboardLayout, kTISPropertyInputSourceLanguages);
     }
     char temporaryCString[128] = {0};
@@ -141,7 +141,7 @@ std::string AppUtilUnix::getCurrentLanguageCode()
   AutoTISInputSourceRef source(nullptr, CFRelease);
   CFArrayRef layoutLanguages = nullptr;
   {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
+    std::scoped_lock lock(g_tisMutex);
     source = AutoTISInputSourceRef(TISCopyCurrentKeyboardInputSource(), CFRelease);
     if (source)
       layoutLanguages = (CFArrayRef)TISGetInputSourceProperty(source.get(), kTISPropertyInputSourceLanguages);

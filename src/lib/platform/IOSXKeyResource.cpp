@@ -105,7 +105,7 @@ KeyID IOSXKeyResource::getKeyID(uint8_t c)
     AutoTISInputSourceRef isref(nullptr, CFRelease);
     CFArrayRef langs = nullptr;
     {
-      std::lock_guard<std::mutex> lock(g_tisMutex);
+      std::scoped_lock lock(g_tisMutex);
       isref = AutoTISInputSourceRef(TISCopyCurrentKeyboardInputSource(), CFRelease);
       if (isref)
         langs = (CFArrayRef)TISGetInputSourceProperty(isref.get(), kTISPropertyInputSourceLanguages);
