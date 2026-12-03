@@ -17,6 +17,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -244,6 +245,21 @@ public:
   {
     return parseHandshakeMessage(code) == ConnectionResult::Disconnect;
   }
+
+  std::size_t parsedMessageCount() const
+  {
+    return m_parsedMessages;
+  }
+
+protected:
+  ConnectionResult parseHandshakeMessage(const uint8_t *code) override
+  {
+    ++m_parsedMessages;
+    return ServerProxy::parseHandshakeMessage(code);
+  }
+
+private:
+  std::size_t m_parsedMessages = 0;
 };
 
 Client *undereferenceableClient()
@@ -311,6 +327,144 @@ void ServerProxyTests::handleData_incompleteMessage_queuesDisconnectRequest()
   QVERIFY(request != nullptr);
   QVERIFY(request->kind() == Client::DisconnectRequest::Kind::Disconnect);
   QCOMPARE(QString::fromUtf8(request->message()), QStringLiteral("incomplete message from server"));
+}
+
+void ServerProxyTests::handleData_bufferedBurst_yieldsBeforeDraining()
+{
+  RecordingEventQueue events;
+  FakeStream stream;
+  // No-op messages isolate receive scheduling without invoking platform input APIs.
+  for (int i = 0; i < 1024; ++i) {
+    stream.push(kMsgCNoop);
+  }
+  const auto initialSize = stream.getSize();
+  ServerProxy proxy(undereferenceableClient(), &stream, &events);
+
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+
+  QVERIFY(stream.getSize() < initialSize);
+  QVERIFY2(stream.isReady(), "A buffered burst must yield before it is fully drained.");
+  QCOMPARE(events.addedEvents().size(), static_cast<size_t>(1));
+  const auto &continuation = events.addedEvents().front();
+  QVERIFY(continuation.getType() == EventTypes::StreamInputReady);
+  QCOMPARE(continuation.getTarget(), stream.getEventTarget());
+}
+
+void ServerProxyTests::handleData_smallBatch_drainsWithoutRescheduling_data()
+{
+  QTest::addColumn<int>("messageCount");
+  QTest::newRow("small-batch") << 2;
+  QTest::newRow("batch-boundary") << 64;
+}
+
+void ServerProxyTests::handleData_smallBatch_drainsWithoutRescheduling()
+{
+  QFETCH(int, messageCount);
+  RecordingEventQueue events;
+  FakeStream stream;
+  for (int i = 0; i < messageCount; ++i) {
+    stream.push(kMsgCNoop);
+  }
+  ServerProxy proxy(undereferenceableClient(), &stream, &events);
+
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+
+  QVERIFY(!stream.isReady());
+  QCOMPARE(stream.getSize(), static_cast<uint32_t>(0));
+  QVERIFY(events.addedEvents().empty());
+}
+
+void ServerProxyTests::handleData_continuations_preserveAllMessages()
+{
+  RecordingEventQueue events;
+  FakeStream stream;
+  constexpr std::size_t messageCount = 1024;
+  for (std::size_t i = 0; i < messageCount; ++i) {
+    stream.push(kMsgCNoop);
+  }
+  TestServerProxy proxy(undereferenceableClient(), &stream, &events);
+
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+
+  std::size_t dispatched = 0;
+  while (dispatched < events.addedEvents().size()) {
+    QVERIFY(dispatched < messageCount);
+    const auto &queued = events.addedEvents()[dispatched];
+    QVERIFY(queued.getType() == EventTypes::StreamInputReady);
+    // Copy metadata before dispatch, which may append to and reallocate the recorded queue.
+    Event continuation(queued.getType(), queued.getTarget());
+    ++dispatched;
+    QVERIFY(events.dispatchEvent(continuation));
+  }
+
+  QVERIFY(dispatched > 0);
+  QVERIFY(!stream.isReady());
+  QCOMPARE(proxy.parsedMessageCount(), messageCount);
+}
+
+void ServerProxyTests::handleData_continuationWithIncompleteMessage_queuesDisconnectRequest()
+{
+  RecordingEventQueue events;
+  FakeStream stream;
+  for (int i = 0; i < 1024; ++i) {
+    stream.push(kMsgCNoop);
+  }
+  stream.push("DF");
+  ServerProxy proxy(undereferenceableClient(), &stream, &events);
+
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+
+  std::size_t dispatched = 0;
+  while (dispatched < events.addedEvents().size()) {
+    const auto &queued = events.addedEvents()[dispatched];
+    if (queued.getType() == EventTypes::ClientDisconnectRequested) {
+      break;
+    }
+    QVERIFY(dispatched < static_cast<std::size_t>(1024));
+    QVERIFY(queued.getType() == EventTypes::StreamInputReady);
+    Event continuation(queued.getType(), queued.getTarget());
+    ++dispatched;
+    QVERIFY(events.dispatchEvent(continuation));
+  }
+
+  QVERIFY(dispatched > 0);
+  QCOMPARE(events.addedEvents().size(), dispatched + 1);
+  const auto &disconnect = events.addedEvents().back();
+  QVERIFY(disconnect.getType() == EventTypes::ClientDisconnectRequested);
+  QCOMPARE(disconnect.getTarget(), stream.getEventTarget());
+  const auto *request = static_cast<const Client::DisconnectRequest *>(disconnect.getDataObject());
+  QVERIFY(request != nullptr);
+  QVERIFY(request->kind() == Client::DisconnectRequest::Kind::Disconnect);
+  QCOMPARE(QString::fromUtf8(request->message()), QStringLiteral("incomplete message from server"));
+}
+
+void ServerProxyTests::handleData_continuationWithClose_stopsRescheduling()
+{
+  RecordingEventQueue events;
+  FakeStream stream;
+  for (int i = 0; i < 64; ++i) {
+    stream.push(kMsgCNoop);
+  }
+  stream.push(kMsgCClose);
+  stream.push(kMsgCNoop);
+  ServerProxy proxy(undereferenceableClient(), &stream, &events);
+
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+  QCOMPARE(events.addedEvents().size(), static_cast<std::size_t>(1));
+  const auto &queued = events.addedEvents().front();
+  QVERIFY(queued.getType() == EventTypes::StreamInputReady);
+  Event continuation(queued.getType(), queued.getTarget());
+  QVERIFY(events.dispatchEvent(continuation));
+
+  // A close must leave trailing data untouched and queue cleanup rather than another read.
+  QCOMPARE(stream.getSize(), static_cast<uint32_t>(4));
+  QCOMPARE(events.addedEvents().size(), static_cast<std::size_t>(2));
+  const auto &disconnect = events.addedEvents().back();
+  QVERIFY(disconnect.getType() == EventTypes::ClientDisconnectRequested);
+  const auto *request = static_cast<const Client::DisconnectRequest *>(disconnect.getDataObject());
+  QVERIFY(request != nullptr);
+  QVERIFY(request->kind() == Client::DisconnectRequest::Kind::Disconnect);
+  QVERIFY(request->message() == nullptr);
 }
 
 void ServerProxyTests::parseHandshakeMessage_protocolError_queuesRefusalRequest()

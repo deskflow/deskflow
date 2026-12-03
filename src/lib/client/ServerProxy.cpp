@@ -78,7 +78,11 @@ void ServerProxy::setKeepAliveRate(double rate)
 
 void ServerProxy::handleData()
 {
-  // handle messages until there are no more.  first read message code.
+  // Bound receive batches so busy streams cannot postpone mouse delivery and other queued events.
+  constexpr uint32_t maxMessagesPerDispatch = 64;
+  uint32_t messagesProcessed = 0;
+
+  // First read the message code.
   uint8_t code[4];
   uint32_t n = m_stream->read(code, 4);
   while (n != 0) {
@@ -115,11 +119,21 @@ void ServerProxy::handleData()
       return;
     }
 
+    // Yield before reading another header so the next batch starts at a message boundary.
+    if (++messagesProcessed == maxMessagesPerDispatch) {
+      break;
+    }
+
     // next message
     n = m_stream->read(code, 4);
   }
 
   flushCompressedMouse();
+
+  if (messagesProcessed == maxMessagesPerDispatch && m_stream->isReady()) {
+    // Buffered data will not produce another readiness transition, so explicitly resume later.
+    m_events->addEvent(Event(EventTypes::StreamInputReady, m_stream->getEventTarget()));
+  }
 }
 
 ServerProxy::ConnectionResult ServerProxy::parseHandshakeMessage(const uint8_t *code)
