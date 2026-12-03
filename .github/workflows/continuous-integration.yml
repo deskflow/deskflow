@@ -468,6 +468,8 @@ jobs:
     needs: ci-passed
     if: (github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Fancy Checkout
@@ -524,6 +526,7 @@ jobs:
             sums.txt
 
       - name: Update Homebrewtap
+        if: github.repository == 'deskflow/deskflow'
         shell: bash
         run: |
           curl -L -X POST \
