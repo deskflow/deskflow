@@ -86,8 +86,22 @@ std::vector<std::string> AppUtilUnix::getKeyboardLayoutList()
 std::string AppUtilUnix::getCurrentLanguageCode()
 {
   std::string result = "";
-  if (deskflow::platform::isWayland())
-    return result;
+
+  // The Wayland server maps every key through keymap group 0: EiComputer never
+  // applies the compositor's active group (ei_event_keyboard_get_xkb_group), so
+  // the keysyms we send always belong to the first configured layout. Report
+  // that layout's language instead of an empty string. With a language the
+  // client resolves each key against the matching group (i.e. by physical
+  // position) instead of through its own active group, which otherwise makes
+  // non-Latin client layouts type symbols or wrong characters on the keys that
+  // map to punctuation in the server's layout.
+  if (deskflow::platform::isWayland()) {
+    static const auto firstLayoutLanguage = [] {
+      const auto layouts = AppUtil::instance().getKeyboardLayoutList();
+      return layouts.empty() ? std::string() : layouts.front();
+    }();
+    return firstLayoutLanguage;
+  }
 
 #if WINAPI_XWINDOWS
 
