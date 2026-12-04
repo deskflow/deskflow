@@ -14,6 +14,7 @@
 #include <Carbon/Carbon.h>
 
 #include <map>
+#include <optional>
 #include <vector>
 
 class IOSXKeyResource;
@@ -93,6 +94,22 @@ public:
   */
   static CGEventFlags keyEventFlags(CGEventFlags keyFlags, CGEventFlags modifierFlags, bool keyDown);
 
+  //! Is the key the Force Quit shortcut
+  /*!
+  Returns true if \p virtualKey is Escape and \p modifierFlags include
+  Command and Option (Force Quit Applications).
+  */
+  static bool isForceQuitShortcut(CGKeyCode virtualKey, CGEventFlags modifierFlags);
+
+  //! Should the key event be posted to the HID system
+  /*!
+  A press goes to the HID system if it is the Force Quit shortcut; a release
+  goes the same way as its press, so it does when \p virtualKey matches
+  \p hidPostedKey, the key whose press was posted to the HID system.
+  */
+  static bool
+  postsToHID(CGKeyCode virtualKey, bool keyDown, CGEventFlags modifierFlags, std::optional<CGKeyCode> hidPostedKey);
+
   //@}
 
   // IKeyState overrides
@@ -145,18 +162,19 @@ private:
 
   void init();
 
-  // Post a key event to HID manager. It posts an event to HID client, a
-  // much lower level than window manager which's the target from carbon
-  // CGEventPost
-  kern_return_t postHIDVirtualKey(uint8_t virtualKeyCode, bool postDown);
-
   // Get keyboard event flags accorfing to keyboard modifiers
   CGEventFlags getKeyboardEventFlags() const;
   CGEventFlags getDeviceDependedFlags() const;
 
   void setKeyboardModifiers(CGKeyCode virtualKey, bool keyDown);
 
+  // Posts with CGEventPost rather than IOHIDPostEvent: some apps, such as
+  // Xcode's DeviceHub, ignore keys posted through IOHIDPostEvent (#10363)
   void postKeyboardKey(CGKeyCode virtualKey, bool keyDown);
+
+  // Posts a non-modifier key to the HID system with the current modifier
+  // flags; used for the few shortcuts macOS ignores from CGEventPost
+  kern_return_t postHIDKey(CGKeyCode virtualKey, bool keyDown) const;
 
 private:
   // OS X uses a physical key if 0 for the 'A' key.  deskflow reserves
@@ -174,6 +192,8 @@ private:
   VirtualKeyMap m_virtualKeyMap;
   mutable uint32_t m_deadKeyState;
   AutoCFArray m_groups{nullptr, CFRelease};
+  AutoCGEventSource m_eventSource{nullptr, CFRelease};
+  std::optional<CGKeyCode> m_hidPostedKey;
   GroupMap m_groupMap;
   bool m_shiftPressed;
   bool m_controlPressed;

@@ -88,6 +88,58 @@ void OSXKeyStateTests::keyEventFlags_arrowKeyUp_keyFlagsDropped()
   QCOMPARE(flags, leftControl | kCGEventFlagMaskNonCoalesced);
 }
 
+void OSXKeyStateTests::isForceQuitShortcut_escapeWithCommandOption_true()
+{
+  const CGEventFlags commandOption = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
+
+  const auto result = OSXKeyState::isForceQuitShortcut(kVK_Escape, commandOption);
+
+  QVERIFY(result);
+}
+
+void OSXKeyStateTests::isForceQuitShortcut_escapeWithCommandOnly_false()
+{
+  const auto result = OSXKeyState::isForceQuitShortcut(kVK_Escape, kCGEventFlagMaskCommand);
+
+  QVERIFY(!result);
+}
+
+void OSXKeyStateTests::isForceQuitShortcut_otherKeyWithCommandOption_false()
+{
+  const CGEventFlags commandOption = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
+
+  const auto result = OSXKeyState::isForceQuitShortcut(kVK_ANSI_Q, commandOption);
+
+  QVERIFY(!result);
+}
+
+void OSXKeyStateTests::postsToHID_forceQuitPress_true()
+{
+  const CGEventFlags commandOption = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
+
+  const auto result = OSXKeyState::postsToHID(kVK_Escape, true, commandOption, std::nullopt);
+
+  QVERIFY(result);
+}
+
+void OSXKeyStateTests::postsToHID_escapeReleaseAfterHidPressModifiersUp_true()
+{
+  const std::optional<CGKeyCode> hidPostedKey = kVK_Escape;
+
+  const auto result = OSXKeyState::postsToHID(kVK_Escape, false, 0, hidPostedKey);
+
+  QVERIFY(result);
+}
+
+void OSXKeyStateTests::postsToHID_escapeReleaseWithoutHidPress_false()
+{
+  const CGEventFlags commandOption = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
+
+  const auto result = OSXKeyState::postsToHID(kVK_Escape, false, commandOption, std::nullopt);
+
+  QVERIFY(!result);
+}
+
 void OSXKeyStateTests::keySpecificFlags_keyCode_osKeyFlags_data()
 {
   QTest::addColumn<int>("keyCode");

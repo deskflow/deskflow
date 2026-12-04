@@ -21,6 +21,12 @@ private Q_SLOTS:
   void keyEventFlags_arrowWithLeftControl_controlDeviceBitAndArrowFlags();
   void keyEventFlags_nonKeyBits_dropped();
   void keyEventFlags_arrowKeyUp_keyFlagsDropped();
+  void isForceQuitShortcut_escapeWithCommandOption_true();
+  void isForceQuitShortcut_escapeWithCommandOnly_false();
+  void isForceQuitShortcut_otherKeyWithCommandOption_false();
+  void postsToHID_forceQuitPress_true();
+  void postsToHID_escapeReleaseAfterHidPressModifiersUp_true();
+  void postsToHID_escapeReleaseWithoutHidPress_false();
   void keySpecificFlags_keyCode_osKeyFlags_data();
   void keySpecificFlags_keyCode_osKeyFlags();
   void createKeyboardEvent_modifierKeyCode_flagsChangedType();
