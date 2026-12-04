@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -592,6 +593,27 @@ CGEventFlags OSXKeyState::getKeyboardEventFlags() const
   return modifiers;
 }
 
+CGEventFlags OSXKeyState::keySpecificFlags(CGKeyCode virtualKey)
+{
+  // a null source, so the result doesn't depend on the flags of earlier events
+  CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, true);
+  if (!event) {
+    return 0;
+  }
+  const auto flags = CGEventGetFlags(event);
+  CFRelease(event);
+  return flags & (kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskHelp);
+}
+
+CGEventFlags OSXKeyState::keyEventFlags(CGEventFlags keyFlags, CGEventFlags modifierFlags, bool keyDown)
+{
+  // system shortcuts such as Ctrl+Up only match with these bits (#5592); on a key up the window
+  // server would keep them in its global flags and add them to the following keys
+  const CGEventFlags keyMask = kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskHelp;
+  const CGEventFlags keyBits = keyDown ? (keyFlags & keyMask) : 0;
+  return keyBits | modifierFlags | kCGEventFlagMaskNonCoalesced;
+}
+
 void OSXKeyState::setKeyboardModifiers(CGKeyCode virtualKey, bool keyDown)
 {
   switch (virtualKey) {
@@ -667,7 +689,7 @@ void OSXKeyState::postKeyboardKey(CGKeyCode virtualKey, bool keyDown)
 {
   CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, keyDown);
   if (event) {
-    CGEventSetFlags(event, getKeyboardEventFlags());
+    CGEventSetFlags(event, keyEventFlags(keySpecificFlags(virtualKey), getKeyboardEventFlags(), keyDown));
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
   } else {

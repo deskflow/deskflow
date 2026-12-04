@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -74,6 +75,23 @@ public:
   */
   bool
   mapDeskflowHotKeyToMac(KeyID key, KeyModifierMask mask, uint32_t &macVirtualKey, uint32_t &macModifierMask) const;
+
+  //! Key-specific event flags
+  /*!
+  Returns the NumericPad, SecondaryFn and Help flags macOS assigns to
+  \p virtualKey (e.g. NumericPad and SecondaryFn for the arrow keys).
+  */
+  static CGEventFlags keySpecificFlags(CGKeyCode virtualKey);
+
+  //! Flags for a synthesized key event
+  /*!
+  Combines the key-specific flags in \p keyFlags (see keySpecificFlags) with
+  the modifier state in \p modifierFlags.  Only the NumericPad, SecondaryFn
+  and Help bits of \p keyFlags are kept, and only on key down
+  (\p keyDown).  The event is marked non-coalesced, as events from a
+  physical keyboard are.
+  */
+  static CGEventFlags keyEventFlags(CGEventFlags keyFlags, CGEventFlags modifierFlags, bool keyDown);
 
   //@}
 

@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2025 Chris Rizzitello <sithlord48@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -17,6 +18,12 @@ private Q_SLOTS:
   void initTestCase();
   // Test are run in order top to bottom
   void mapModifiersFromOSX_OSXMask();
+  void keyEventFlags_arrowWithLeftControl_controlDeviceBitAndArrowFlags();
+  void keyEventFlags_nonKeyBits_dropped();
+  void keyEventFlags_arrowKeyUp_keyFlagsDropped();
+  void keySpecificFlags_keyCode_osKeyFlags_data();
+  void keySpecificFlags_keyCode_osKeyFlags();
+  void createKeyboardEvent_modifierKeyCode_flagsChangedType();
   void fakePollShift();
   void fakePollChar();
   void fakePollCharWithModifier();
