@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -174,14 +175,6 @@ io_connect_t getEventDriver()
   return sEventDrvrRef;
 }
 
-bool isModifier(uint8_t virtualKey)
-{
-  static std::set<uint8_t> modifiers{s_shiftVK,      s_controlVK,      s_altVK,      s_superVK,     s_capsLockVK,
-                                     s_shiftRightVK, s_controlRightVK, s_altRightVK, s_superRightVK};
-
-  return (modifiers.find(virtualKey) != modifiers.end());
-}
-
 AutoTISInputSourceRef copyKeyboardLayoutForKeyTranslation()
 {
   std::lock_guard<std::mutex> lock(g_tisMutex);
@@ -241,6 +234,14 @@ void OSXKeyState::init()
   m_controlRightPressed = false;
   m_altRightPressed = false;
   m_superRightPressed = false;
+
+  m_eventSource.reset(CGEventSourceCreate(kCGEventSourceStateHIDSystemState));
+  if (m_eventSource) {
+    // the default interval blocks the local keyboard and mouse for 0.25s after each synthesized key
+    CGEventSourceSetLocalEventsSuppressionInterval(m_eventSource.get(), 0);
+  } else {
+    LOG_WARN("failed to create keyboard event source");
+  }
 
   // build virtual key map
   for (size_t i = 0; i < sizeof(s_controlKeys) / sizeof(s_controlKeys[0]); ++i) {
@@ -592,6 +593,27 @@ CGEventFlags OSXKeyState::getKeyboardEventFlags() const
   return modifiers;
 }
 
+CGEventFlags OSXKeyState::keySpecificFlags(CGKeyCode virtualKey)
+{
+  // a null source, so the result doesn't depend on the flags of earlier events
+  CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, true);
+  if (!event) {
+    return 0;
+  }
+  const auto flags = CGEventGetFlags(event);
+  CFRelease(event);
+  return flags & (kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskHelp);
+}
+
+CGEventFlags OSXKeyState::keyEventFlags(CGEventFlags keyFlags, CGEventFlags modifierFlags, bool keyDown)
+{
+  // system shortcuts such as Ctrl+Up only match with these bits (#5592); on a key up the window
+  // server would keep them in its global flags and add them to the following keys
+  const CGEventFlags keyMask = kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskHelp;
+  const CGEventFlags keyBits = keyDown ? (keyFlags & keyMask) : 0;
+  return keyBits | modifierFlags | kCGEventFlagMaskNonCoalesced;
+}
+
 void OSXKeyState::setKeyboardModifiers(CGKeyCode virtualKey, bool keyDown)
 {
   switch (virtualKey) {
@@ -640,34 +662,40 @@ void OSXKeyState::setKeyboardModifiers(CGKeyCode virtualKey, bool keyDown)
   }
 }
 
-kern_return_t OSXKeyState::postHIDVirtualKey(uint8_t virtualKey, bool postDown)
+bool OSXKeyState::isForceQuitShortcut(CGKeyCode virtualKey, CGEventFlags modifierFlags)
 {
-  NXEventData event;
-  bzero(&event, sizeof(NXEventData));
-  auto driver = getEventDriver();
-  kern_return_t result = KERN_FAILURE;
+  const CGEventFlags commandOption = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
+  return virtualKey == kVK_Escape && (modifierFlags & commandOption) == commandOption;
+}
 
-  if (driver) {
-    // Gotcha: `keyCode` must be set for all event types (including modifier key press);
-    // the default zero value is interpreted as the 'a' key by some input methods (e.g. Chinese).
-    event.key.keyCode = virtualKey;
-    if (isModifier(virtualKey)) {
-      result =
-          IOHIDPostEvent(driver, NX_FLAGSCHANGED, {0, 0}, &event, kNXEventDataVersion, getKeyboardEventFlags(), true);
-    } else {
-      const auto eventType = postDown ? NX_KEYDOWN : NX_KEYUP;
-      result = IOHIDPostEvent(driver, eventType, {0, 0}, &event, kNXEventDataVersion, 0, false);
-    }
+bool OSXKeyState::postsToHID(
+    CGKeyCode virtualKey, bool keyDown, CGEventFlags modifierFlags, std::optional<CGKeyCode> hidPostedKey
+)
+{
+  return keyDown ? isForceQuitShortcut(virtualKey, modifierFlags) : hidPostedKey == virtualKey;
+}
+
+kern_return_t OSXKeyState::postHIDKey(CGKeyCode virtualKey, bool keyDown) const
+{
+  const auto driver = getEventDriver();
+  if (!driver) {
+    return KERN_FAILURE;
   }
 
-  return result;
+  NXEventData event;
+  bzero(&event, sizeof(NXEventData));
+  event.key.keyCode = virtualKey;
+  // the modifiers were posted with CGEventPost, which the HID system doesn't see, so pass them along
+  return IOHIDPostEvent(
+      driver, keyDown ? NX_KEYDOWN : NX_KEYUP, {0, 0}, &event, kNXEventDataVersion, getKeyboardEventFlags(), true
+  );
 }
 
 void OSXKeyState::postKeyboardKey(CGKeyCode virtualKey, bool keyDown)
 {
-  CGEventRef event = CGEventCreateKeyboardEvent(nullptr, virtualKey, keyDown);
+  CGEventRef event = CGEventCreateKeyboardEvent(m_eventSource.get(), virtualKey, keyDown);
   if (event) {
-    CGEventSetFlags(event, getKeyboardEventFlags());
+    CGEventSetFlags(event, keyEventFlags(keySpecificFlags(virtualKey), getKeyboardEventFlags(), keyDown));
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
   } else {
@@ -690,8 +718,16 @@ void OSXKeyState::fakeKey(const Keystroke &keystroke)
     );
 
     setKeyboardModifiers(virtualKey, keyDown);
-    if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
-      LOG_WARN("fail to post hid event");
+    // macOS ignores Force Quit (Cmd+Opt+Esc) posted with CGEventPost
+    const bool toHID = postsToHID(virtualKey, keyDown, getKeyboardEventFlags(), m_hidPostedKey);
+    if (!keyDown && m_hidPostedKey == virtualKey) {
+      m_hidPostedKey.reset();
+    }
+    if (toHID && postHIDKey(virtualKey, keyDown) == KERN_SUCCESS) {
+      if (keyDown) {
+        m_hidPostedKey = virtualKey;
+      }
+    } else {
       postKeyboardKey(virtualKey, keyDown);
     }
 
