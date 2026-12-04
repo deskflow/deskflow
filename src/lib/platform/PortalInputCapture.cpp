@@ -778,6 +778,17 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
   m_barriers.clear();
   m_barrierInfo.clear();
 
+  // The compositor disables the session when the monitor layout changes: the
+  // barriers and EIS devices are dropped and the session state returns to INIT.
+  // mutter reports this only as Deactivated + ZonesChanged, never as Disabled,
+  // so without this reset m_enabled/m_isActive stay set and the enable() that
+  // follows is a no-op - input capture then stays dead (the pointer can no
+  // longer cross to clients) until the core is restarted. Clearing the state
+  // lets handleSetPointerBarriers() re-enable the existing session, which the
+  // compositor accepts from INIT and recreates the barriers and devices.
+  m_enabled = false;
+  m_isActive = false;
+
   const auto activeSides = m_computer->activeSides();
   using enum DirectionMask;
 
