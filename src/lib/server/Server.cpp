@@ -30,11 +30,30 @@
 #include <array>
 #endif
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 
 using namespace deskflow::server;
+
+namespace {
+
+// Human readable size for clipboard log lines, e.g. "512 B", "34.5 KB", "8.29 MB".
+std::string formatClipboardSize(size_t byteCount)
+{
+  char sizeText[32];
+  if (byteCount >= 1024 * 1024) {
+    std::snprintf(sizeText, sizeof(sizeText), "%.2f MB", static_cast<double>(byteCount) / (1024.0 * 1024.0));
+  } else if (byteCount >= 1024) {
+    std::snprintf(sizeText, sizeof(sizeText), "%.1f KB", static_cast<double>(byteCount) / 1024.0);
+  } else {
+    std::snprintf(sizeText, sizeof(sizeText), "%zu B", byteCount);
+  }
+  return sizeText;
+}
+
+} // namespace
 
 //
 // Server
@@ -496,7 +515,13 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
       // send the clipboard data to new active computer
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         // Hackity hackity hack
-        if (m_clipboards[id].m_clipboard.marshall().size() > (m_maximumClipboardSize * 1024)) {
+        const size_t clipboardByteCount = m_clipboards[id].m_clipboard.marshall().size();
+        if (clipboardByteCount > (m_maximumClipboardSize * 1024)) {
+          LOG_WARN(
+              "not sending clipboard %d to computer \"%s\": %s exceeds limit of %s", id, getName(dst).c_str(),
+              formatClipboardSize(clipboardByteCount).c_str(),
+              formatClipboardSize(m_maximumClipboardSize * 1024).c_str()
+          );
           continue;
         }
         m_active->setClipboard(id, &m_clipboards[id].m_clipboard);
@@ -1455,7 +1480,10 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
 
   std::string data = clipboard.m_clipboard.marshall();
   if (data.size() > m_maximumClipboardSize * 1024) {
-    LOG_WARN("not sending clipboard data, exceeds limit: %i KB", m_maximumClipboardSize);
+    LOG_WARN(
+        "not sending clipboard %d from computer \"%s\": %s exceeds limit of %s", id, getName(sender).c_str(),
+        formatClipboardSize(data.size()).c_str(), formatClipboardSize(m_maximumClipboardSize * 1024).c_str()
+    );
     return;
   }
 
@@ -1466,7 +1494,10 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
   }
 
   // got new data
-  LOG_INFO("computer \"%s\" updated clipboard %d", clipboard.m_clipboardOwner.c_str(), id);
+  LOG_INFO(
+      "computer \"%s\" updated clipboard %d (%s)", clipboard.m_clipboardOwner.c_str(), id,
+      formatClipboardSize(data.size()).c_str()
+  );
   clipboard.m_clipboardData = data;
 
   // tell all clients except the sender that the clipboard is dirty
