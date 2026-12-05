@@ -9,11 +9,16 @@
 
 #include "arch/ArchException.h"
 #include "base/Log.h"
+#include "platform/ClipboardFiles.h"
 #include "platform/OSXClipboardBMPConverter.h"
 #include "platform/OSXClipboardHTMLConverter.h"
 #include "platform/OSXClipboardTextConverter.h"
 #include "platform/OSXClipboardUTF16Converter.h"
 #include "platform/OSXClipboardUTF8Converter.h"
+
+#include <QUrl>
+
+#include <cstdint>
 
 //
 // OSXClipboard
@@ -80,6 +85,20 @@ void OSXClipboard::add(Format format, const std::string &data)
   if (m_pboard == nullptr)
     return;
 
+  if (format == Format::Files) {
+    const auto paths = deskflow::clipboardFiles::stage(data);
+    for (qsizetype index = 0; index < paths.size(); ++index) {
+      const auto url = QUrl::fromLocalFile(paths[index]).toEncoded();
+      auto bytes = CFDataCreate(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(url.constData()), url.size());
+      if (bytes) {
+        const auto item = reinterpret_cast<PasteboardItemID>(static_cast<std::uintptr_t>(index + 1));
+        PasteboardPutItemFlavor(m_pboard, item, CFSTR("public.file-url"), bytes, kPasteboardFlavorNoFlags);
+        CFRelease(bytes);
+      }
+    }
+    return;
+  }
+
   LOG_DEBUG("add %d bytes to clipboard format: %d", data.size(), format);
   if (format == IClipboard::Format::Text) {
     LOG_DEBUG("format of data to be added to clipboard was kText");
@@ -137,7 +156,22 @@ bool OSXClipboard::has(Format format) const
     return false;
 
   PasteboardItemID item;
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (format == Format::Files) {
+    ItemCount count = 0;
+    if (PasteboardGetItemCount(m_pboard, &count) != noErr || count > 8192)
+      return false;
+
+    for (ItemCount index = 1; index <= count; ++index) {
+      PasteboardFlavorFlags flags;
+      if (PasteboardGetItemIdentifier(m_pboard, index, &item) == noErr &&
+          PasteboardGetItemFlavorFlags(m_pboard, item, CFSTR("public.file-url"), &flags) == noErr)
+        return true;
+    }
+    return false;
+  }
+
+  if (PasteboardGetItemIdentifier(m_pboard, 1, &item) != noErr)
+    return false;
 
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IOSXClipboardConverter *converter = *index;
@@ -165,7 +199,39 @@ std::string OSXClipboard::get(Format format) const
   if (m_pboard == nullptr)
     return result;
 
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (format == Format::Files) {
+    ItemCount count = 0;
+    if (PasteboardGetItemCount(m_pboard, &count) != noErr || count > 8192)
+      return {};
+
+    QByteArray urls;
+    for (ItemCount index = 1; index <= count; ++index) {
+      CFDataRef bytes = nullptr;
+      if (PasteboardGetItemIdentifier(m_pboard, index, &item) != noErr)
+        return {};
+      PasteboardFlavorFlags flags;
+      if (PasteboardGetItemFlavorFlags(m_pboard, item, CFSTR("public.file-url"), &flags) != noErr)
+        continue;
+      if (PasteboardCopyItemFlavorData(m_pboard, item, CFSTR("public.file-url"), &bytes) != noErr)
+        return {};
+      if (CFDataGetLength(bytes) > 16384) {
+        CFRelease(bytes);
+        return {};
+      }
+
+      const auto url = QUrl::fromEncoded(
+          QByteArray(reinterpret_cast<const char *>(CFDataGetBytePtr(bytes)), CFDataGetLength(bytes)), QUrl::StrictMode
+      );
+      CFRelease(bytes);
+      if (!url.isValid() || !url.isLocalFile() || !url.host().isEmpty())
+        return {};
+      urls += url.toEncoded() + '\n';
+    }
+    return deskflow::clipboardFiles::fromUriList(urls.toStdString());
+  }
+
+  if (PasteboardGetItemIdentifier(m_pboard, 1, &item) != noErr)
+    return result;
 
   // find the converter for the first clipboard format we can handle
   IOSXClipboardConverter *converter = nullptr;

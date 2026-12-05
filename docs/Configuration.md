@@ -157,6 +157,18 @@ This section contains options used when in server mode it will begin with `[serv
 
  - You can use both the ''switchDelay'' and ''switchDoubleTap'' options at the same time. Deskflow will switch when either requirement is satisfied.
 
+### Copying files between computers
+
+With clipboard sharing enabled, copy files or folders in your source file manager, move the pointer to the other
+computer, and paste in its file manager. Use the usual shortcuts for each operating system (Command+C and Command+V
+in Finder). Every Deskflow instance on the connection must support file clipboard sharing.
+
+Deskflow transfers ordinary files and directories, including empty folders. The transfer uses the server's clipboard
+size limit and has a hard limit of 64 MiB per file bundle, including its metadata. Deskflow rejects selections
+containing symbolic links, junctions, or names that are incompatible across operating systems. Incoming files are
+held in a temporary directory until Deskflow exits. The receiver can stage up to 512 MiB per session, including a
+per-entry allowance.
+
 ### Computer Settings
 
 Each computer will have a section where its configuration will be stored, if the computer was named "foo" the section will be named `[computer_foo]`
