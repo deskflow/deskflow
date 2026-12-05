@@ -9,7 +9,58 @@
 
 #include "base/Log.h"
 
+#include <QBuffer>
+#include <QImage>
+#include <QPainter>
 #include <QtEndian>
+
+namespace {
+
+// Images wider than this are halved before sending (Retina 2x -> 1x).
+constexpr int kMaxSentBitmapWidth = 1920;
+
+// Shrinks a clipboard BMP so less data crosses the network on every screen
+// switch: halves Retina-sized images and drops alpha so the result is a
+// 24-bit BI_RGB DIB (about 19% of the 32-bit Retina original). Returns an
+// empty string when the image cannot be decoded, so the caller keeps the
+// original data.
+std::string shrinkBitmapForSending(const std::string &bmp)
+{
+  QImage sourceImage;
+  if (!sourceImage.loadFromData(reinterpret_cast<const uchar *>(bmp.data()), static_cast<int>(bmp.size()), "BMP")) {
+    return std::string();
+  }
+
+  QImage scaledImage = sourceImage;
+  if (sourceImage.width() > kMaxSentBitmapWidth) {
+    scaledImage = sourceImage.scaled(
+        sourceImage.width() / 2, sourceImage.height() / 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation
+    );
+  }
+
+  // flatten transparency onto white, since a 24-bit bitmap has no alpha
+  QImage opaqueImage(scaledImage.size(), QImage::Format_RGB888);
+  opaqueImage.fill(Qt::white);
+  {
+    QPainter painter(&opaqueImage);
+    painter.drawImage(0, 0, scaledImage);
+  }
+
+  QByteArray encodedBmp;
+  QBuffer buffer(&encodedBmp);
+  buffer.open(QIODevice::WriteOnly);
+  if (!opaqueImage.save(&buffer, "BMP")) {
+    return std::string();
+  }
+
+  LOG_INFO(
+      "shrunk clipboard bitmap %dx%d -> %dx%d, %zu -> %lld bytes", sourceImage.width(), sourceImage.height(),
+      opaqueImage.width(), opaqueImage.height(), bmp.size(), static_cast<long long>(encodedBmp.size())
+  );
+  return std::string(encodedBmp.constData(), static_cast<size_t>(encodedBmp.size()));
+}
+
+} // namespace
 
 quint32 OSXClipboardBMPConverter::dibPixelOffset(const quint8 *dib, qsizetype dibSize)
 {
@@ -71,8 +122,11 @@ std::string OSXClipboardBMPConverter::fromIClipboard(const std::string &bmp) con
   return std::string(reinterpret_cast<const char *>(header), kBmpFileHeaderSize) + bmp;
 }
 
-std::string OSXClipboardBMPConverter::toIClipboard(const std::string &bmp) const
+std::string OSXClipboardBMPConverter::toIClipboard(const std::string &originalBmp) const
 {
+  const std::string shrunkBmp = shrinkBitmapForSending(originalBmp);
+  const std::string &bmp = shrunkBmp.empty() ? originalBmp : shrunkBmp;
+
   if (bmp.size() <= kBmpFileHeaderSize) {
     LOG_DEBUG("rejecting clipboard bmp, too small to parse, size: %zu bytes", bmp.size());
     return std::string();
