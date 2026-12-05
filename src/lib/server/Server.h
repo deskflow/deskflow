@@ -199,6 +199,7 @@ public:
   void getClients(std::vector<std::string> &list) const;
   void sendConnectedClientsIpc() const;
   size_t getMaximumClipboardSizeBytes() const;
+  uint32_t getClipboardSequenceNumber(ClipboardID id) const;
 
   //@}
 

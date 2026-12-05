@@ -22,6 +22,7 @@ public:
   ~ClientProxy1_6() override;
 
   void setClipboard(ClipboardID id, const IClipboard *clipboard) override;
+  void grabClipboard(ClipboardID id) override;
   bool recvClipboard() override;
 
 private:
