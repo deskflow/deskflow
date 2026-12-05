@@ -25,8 +25,8 @@
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
 
-#ifdef _WIN32
 #include <algorithm>
+#ifdef _WIN32
 #include <array>
 #endif
 #include <cmath>
@@ -200,6 +200,14 @@ Server::~Server()
 size_t Server::getMaximumClipboardSizeBytes() const
 {
   return m_maximumClipboardSize * 1024;
+}
+
+uint32_t Server::getClipboardSequenceNumber(ClipboardID id) const
+{
+  if (id >= kClipboardEnd) {
+    return m_seqNum;
+  }
+  return std::max(m_seqNum, m_clipboards[id].m_clipboardSeqNum);
 }
 
 bool Server::setConfig(const ServerConfig &config)

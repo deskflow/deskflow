@@ -20,6 +20,7 @@
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
 
+#include <algorithm>
 #include <cstring>
 
 //
@@ -542,7 +543,8 @@ void ServerProxy::setClipboard()
     size_t size = ClipboardChunk::getExpectedSize(m_clipboardChunkState);
     LOG_DEBUG("receiving clipboard %d size=%zu", id, size);
   } else if (r == TransferState::Finished) {
-    LOG_DEBUG("received clipboard %d size=%zu", id, m_clipboardDataCached.size());
+    LOG_DEBUG("received clipboard %d seqnum=%u size=%zu", id, seq, m_clipboardDataCached.size());
+    m_seqNum = std::max(m_seqNum, seq);
 
     // forward
     Clipboard clipboard;
@@ -569,6 +571,8 @@ void ServerProxy::grabClipboard()
   if (id >= kClipboardEnd) {
     return;
   }
+
+  m_seqNum = std::max(m_seqNum, seqNum);
 
   // forward
   m_client->grabClipboard(id);

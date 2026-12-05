@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
@@ -42,10 +43,21 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
     std::string data = m_clipboard[id].m_clipboard.marshall();
 
     size_t size = data.size();
-    LOG_DEBUG("sending clipboard %d to \"%s\"", id, getName().c_str());
+    const uint32_t seqNum = m_server != nullptr ? m_server->getClipboardSequenceNumber(id) : 0;
+    LOG_DEBUG("sending clipboard %d to \"%s\" seqnum=%u", id, getName().c_str(), seqNum);
 
-    StreamChunker::sendClipboard(data, size, id, 0, m_events, this);
+    StreamChunker::sendClipboard(data, size, id, seqNum, m_events, this);
   }
+}
+
+void ClientProxy1_6::grabClipboard(ClipboardID id)
+{
+  const uint32_t seqNum = m_server != nullptr ? m_server->getClipboardSequenceNumber(id) : 0;
+  LOG_DEBUG("send grab clipboard %d to \"%s\" seqnum=%u", id, getName().c_str(), seqNum);
+  ProtocolUtil::writef(getStream(), kMsgCClipboard, id, seqNum);
+
+  // this clipboard is now dirty
+  m_clipboard[id].m_dirty = true;
 }
 
 bool ClientProxy1_6::recvClipboard()
