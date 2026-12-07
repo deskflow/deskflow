@@ -151,6 +151,10 @@ void EiComputer::initEi()
 
 void EiComputer::cleanupEi()
 {
+  // the next session's devices start out not emulating
+  cancelIdleEmulationTimer();
+  m_isEmulating = false;
+
   for (auto device : m_eiDevices) {
     delete static_cast<ScrollRemainder *>(ei_device_get_user_data(device));
     ei_device_set_user_data(device, nullptr);
@@ -1024,6 +1028,13 @@ void EiComputer::handleSystemEvent(const Event &)
     case EI_EVENT_DEVICE_RESUMED:
       LOG_DEBUG("device %s is resumed", ei_device_get_name(device));
       if (!m_isPrimary && m_isOnComputer) {
+        // The EIS side may add and resume the devices one at a time, so this
+        // device can be resumed after emulation already started on the others.
+        // ensureEmulating() skips it then, so start it here.
+        if (m_isEmulating && (device == m_eiPointer || device == m_eiKeyboard || device == m_eiAbs)) {
+          LOG_DEBUG("starting emulation on late device %s", ei_device_get_name(device));
+          ei_device_start_emulating(device, m_sequenceNumber);
+        }
         ensureEmulating();
       }
       break;
