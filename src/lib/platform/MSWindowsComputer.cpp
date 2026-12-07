@@ -291,7 +291,11 @@ void MSWindowsComputer::leave()
 
   if (m_isPrimary) {
     LOG_VERBOSE("centering cursor on leave: %+d, %+d", m_xCenter, m_yCenter);
+    m_mouseCapture = {
+        {m_xCursor, m_yCursor}, {GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)}, GetTickCount()
+    };
     warpCursor(m_xCenter, m_yCenter);
+    m_captureEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
 
     // disable special key sequences on win95 family
     enableSpecialKeys(false);
@@ -896,7 +900,7 @@ bool MSWindowsComputer::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, 
     return onMouseButton(wParam, lParam);
 
   case DESKFLOW_MSG_MOUSE_MOVE:
-    return onMouseMove(static_cast<int32_t>(wParam), static_cast<int32_t>(lParam));
+    return onMouseMove(wParam, static_cast<int32_t>(lParam));
 
   case DESKFLOW_MSG_MOUSE_WHEEL:
     return onMouseWheel(static_cast<int32_t>(lParam), static_cast<int32_t>(wParam));
@@ -1225,8 +1229,9 @@ bool MSWindowsComputer::onMouseButton(WPARAM wParam, LPARAM lParam)
 //      seems)
 //   5. sends the delta movement to the client (could be +1,+1 or -1,+4 for
 //   example)
-bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
+bool MSWindowsComputer::onMouseMove(WPARAM packedX, int32_t my)
 {
+  const auto mx = static_cast<int32_t>(packedX);
   // compute motion delta (relative to the last known
   // mouse position)
   int32_t x = mx - m_xCursor;
@@ -1247,6 +1252,10 @@ bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
     // motion on primary computer
     sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
   } else {
+    const auto eventTick = static_cast<uint32_t>(static_cast<uint64_t>(packedX) >> 32);
+    const bool stale = std::chrono::steady_clock::now() < m_captureEnd &&
+                       m_mouseCapture.isStale(mx, my, m_xCenter, m_yCenter, eventTick);
+
     // the motion is on the secondary computer, so we warp mouse back to
     // center on the server computer. if we don't do this, then the mouse
     // will always try to return to the original entry point on the
@@ -1260,9 +1269,10 @@ bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
     // ignore (see warpCursorNoFlush() for a further
     // description).
     static int32_t bogusZoneSize = 10;
-    if (-x + bogusZoneSize > m_xCenter - m_x || x + bogusZoneSize > m_x + m_w - m_xCenter ||
+    if (stale || -x + bogusZoneSize > m_xCenter - m_x || x + bogusZoneSize > m_x + m_w - m_xCenter ||
         -y + bogusZoneSize > m_yCenter - m_y || y + bogusZoneSize > m_y + m_h - m_yCenter) {
 
+      saveMousePosition(m_xCenter, m_yCenter);
       LOG_DEBUG("dropped bogus delta motion: %+d,%+d", x, y);
     } else {
       // send motion
