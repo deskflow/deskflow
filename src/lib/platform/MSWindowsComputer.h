@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -12,6 +12,8 @@
 #include "platform/MSWindowsHook.h"
 #include "platform/MSWindowsPowerManager.h"
 
+#include <chrono>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -24,6 +26,29 @@ class MSWindowsKeyState;
 class MSWindowsScreenSaver;
 class Thread;
 class MSWindowsDropTarget;
+
+struct MSWindowsMouseCapture
+{
+  POINT departure{};
+  SIZE primary{};
+  uint32_t tick = 0;
+
+  bool isStale(int32_t x, int32_t y, int32_t centerX, int32_t centerY, uint32_t eventTick) const
+  {
+    if constexpr (sizeof(WPARAM) > sizeof(uint32_t)) {
+      const auto elapsed = static_cast<int32_t>(eventTick - tick);
+      if (elapsed != 0) {
+        return elapsed < 0;
+      }
+    }
+
+    // Equal or unavailable timestamps only implicate a report close to the departure edge.
+    const auto nearDeparture = [](int value, int center, int departure, int size) {
+      return size > 0 && std::abs(departure - center) > size / 3 && std::abs(value - departure) <= size / 8;
+    };
+    return nearDeparture(x, centerX, departure.x, primary.cx) || nearDeparture(y, centerY, departure.y, primary.cy);
+  }
+};
 
 //! Implementation of IPlatformComputer for Microsoft Windows
 class MSWindowsComputer : public PlatformComputer
@@ -169,7 +194,7 @@ private: // HACK
   bool onKey(WPARAM, LPARAM);
   bool onHotKey(WPARAM, LPARAM);
   bool onMouseButton(WPARAM, LPARAM);
-  bool onMouseMove(int32_t x, int32_t y);
+  bool onMouseMove(WPARAM packedX, int32_t y);
   bool onMouseWheel(int32_t xDelta, int32_t yDelta);
   bool onScreensaver(bool activated);
   bool onDisplayChange();
@@ -276,6 +301,8 @@ private:
   // last mouse position
   int32_t m_xCursor = 0;
   int32_t m_yCursor = 0;
+  MSWindowsMouseCapture m_mouseCapture;
+  std::chrono::steady_clock::time_point m_captureEnd{};
 
   // last clipboard
   uint32_t m_sequenceNumber = 0;
