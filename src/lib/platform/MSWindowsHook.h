@@ -29,7 +29,7 @@
 #define DESKFLOW_HOOK_FAKE_INPUT_VIRTUAL_KEY VK_CANCEL
 #define DESKFLOW_HOOK_FAKE_INPUT_SCANCODE 0
 
-// The 64-bit hook message carries the native timestamp above the signed X coordinate.
+// Only a 64-bit wParam has room above the 32-bit X coordinate to carry the hook timestamp in the same message.
 inline constexpr uintptr_t encodeMSWindowsMouseMoveX(int32_t x, uint32_t tick)
 {
   return static_cast<uintptr_t>((static_cast<uint64_t>(tick) << 32) | static_cast<uint32_t>(x));

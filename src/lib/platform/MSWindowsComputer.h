@@ -36,13 +36,14 @@ struct MSWindowsMouseCapture
   bool isStale(int32_t x, int32_t y, int32_t centerX, int32_t centerY, uint32_t eventTick) const
   {
     if constexpr (sizeof(WPARAM) > sizeof(uint32_t)) {
+      // Subtract before converting to signed so nearby events stay ordered across a tick counter wrap.
       const auto elapsed = static_cast<int32_t>(eventTick - tick);
       if (elapsed != 0) {
         return elapsed < 0;
       }
     }
 
-    // Equal or unavailable timestamps only implicate a report close to the departure edge.
+    // When ticks cannot establish order, use the departure edge because even a large move away from it can be genuine.
     const auto nearDeparture = [](int value, int center, int departure, int size) {
       return size > 0 && std::abs(departure - center) > size / 3 && std::abs(value - departure) <= size / 8;
     };
@@ -194,7 +195,7 @@ private: // HACK
   bool onKey(WPARAM, LPARAM);
   bool onHotKey(WPARAM, LPARAM);
   bool onMouseButton(WPARAM, LPARAM);
-  bool onMouseMove(WPARAM packedX, int32_t y);
+  bool onMouseMove(int32_t x, int32_t y, uint32_t eventTick);
   bool onMouseWheel(int32_t xDelta, int32_t yDelta);
   bool onScreensaver(bool activated);
   bool onDisplayChange();
