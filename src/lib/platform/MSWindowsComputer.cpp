@@ -291,6 +291,7 @@ void MSWindowsComputer::leave()
 
   if (m_isPrimary) {
     LOG_VERBOSE("centering cursor on leave: %+d, %+d", m_xCenter, m_yCenter);
+    // A hook event from the departure edge can arrive after the warp has reset the saved cursor position.
     m_mouseCapture = {
         {m_xCursor, m_yCursor}, {GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)}, GetTickCount()
     };
@@ -899,8 +900,12 @@ bool MSWindowsComputer::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, 
   case DESKFLOW_MSG_MOUSE_BUTTON:
     return onMouseButton(wParam, lParam);
 
-  case DESKFLOW_MSG_MOUSE_MOVE:
-    return onMouseMove(wParam, static_cast<int32_t>(lParam));
+  case DESKFLOW_MSG_MOUSE_MOVE: {
+    const auto x = static_cast<int32_t>(wParam);
+    const auto y = static_cast<int32_t>(lParam);
+    const auto eventTick = static_cast<uint32_t>(static_cast<uint64_t>(wParam) >> 32);
+    return onMouseMove(x, y, eventTick);
+  }
 
   case DESKFLOW_MSG_MOUSE_WHEEL:
     return onMouseWheel(static_cast<int32_t>(lParam), static_cast<int32_t>(wParam));
@@ -1229,9 +1234,8 @@ bool MSWindowsComputer::onMouseButton(WPARAM wParam, LPARAM lParam)
 //      seems)
 //   5. sends the delta movement to the client (could be +1,+1 or -1,+4 for
 //   example)
-bool MSWindowsComputer::onMouseMove(WPARAM packedX, int32_t my)
+bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my, uint32_t eventTick)
 {
-  const auto mx = static_cast<int32_t>(packedX);
   // compute motion delta (relative to the last known
   // mouse position)
   int32_t x = mx - m_xCursor;
@@ -1252,7 +1256,6 @@ bool MSWindowsComputer::onMouseMove(WPARAM packedX, int32_t my)
     // motion on primary computer
     sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
   } else {
-    const auto eventTick = static_cast<uint32_t>(static_cast<uint64_t>(packedX) >> 32);
     const bool stale = std::chrono::steady_clock::now() < m_captureEnd &&
                        m_mouseCapture.isStale(mx, my, m_xCenter, m_yCenter, eventTick);
 
@@ -1272,6 +1275,7 @@ bool MSWindowsComputer::onMouseMove(WPARAM packedX, int32_t my)
     if (stale || -x + bogusZoneSize > m_xCenter - m_x || x + bogusZoneSize > m_x + m_w - m_xCenter ||
         -y + bogusZoneSize > m_yCenter - m_y || y + bogusZoneSize > m_y + m_h - m_yCenter) {
 
+      // Using the discarded position as the next origin would turn a return to center into a large reverse move.
       saveMousePosition(m_xCenter, m_yCenter);
       LOG_DEBUG("dropped bogus delta motion: %+d,%+d", x, y);
     } else {
