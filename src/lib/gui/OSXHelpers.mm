@@ -24,6 +24,8 @@ namespace {
 std::function<bool()> s_shouldQuit;
 IMP s_originalShouldTerminate = nullptr;
 BOOL s_isSystemShuttingDown = NO;
+std::function<void()> s_reopen;
+IMP s_originalHandleReopen = nullptr;
 } // namespace
 
 void requestOSXNotificationPermission()
@@ -105,8 +107,8 @@ bool isOSXInterfaceStyleDark()
 
 void forceAppActive()
 {
-  [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
   [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
+  [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
 }
 
 void macOSNativeHide()
@@ -154,4 +156,37 @@ void installQuitHandler(std::function<bool()> shouldQuit)
                                                                 Q_UNUSED(note)
                                                                 s_isSystemShuttingDown = YES;
                                                               }];
+}
+
+static BOOL deskflow_applicationShouldHandleReopen(id self, SEL _cmd, NSApplication *sender, BOOL hasVisibleWindows)
+{
+  if (!hasVisibleWindows && s_reopen) {
+    s_reopen();
+  }
+
+  // Execute Qt's applicationShouldHandleReopen
+  if (s_originalHandleReopen) {
+    using HandleReopenFn = BOOL (*)(id, SEL, NSApplication *, BOOL);
+    return reinterpret_cast<HandleReopenFn>(s_originalHandleReopen)(self, _cmd, sender, hasVisibleWindows);
+  }
+
+  return YES;
+}
+
+void installReopenHandler(std::function<void()> reopen)
+{
+  s_reopen = std::move(reopen);
+
+  Class cls = [[NSApp delegate] class];
+  SEL selector = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
+
+  Method method = class_getInstanceMethod(cls, selector);
+  if (method) {
+    s_originalHandleReopen = method_getImplementation(method);
+    method_setImplementation(method, (IMP)deskflow_applicationShouldHandleReopen);
+  } else {
+    // BOOL encodes differently on arm64 and x86_64, so take the types from the protocol
+    const char *types = protocol_getMethodDescription(@protocol(NSApplicationDelegate), selector, NO, YES).types;
+    class_addMethod(cls, selector, (IMP)deskflow_applicationShouldHandleReopen, types);
+  }
 }
