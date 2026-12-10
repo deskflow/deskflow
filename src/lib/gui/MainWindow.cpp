@@ -161,13 +161,13 @@ MainWindow::MainWindow()
   m_statusBar->setSecurityIcon(TlsUtility::isEnabled());
   restoreWindow();
 
-#ifdef Q_OS_MACOS
   // A programmatic close skips the close-to-tray check in closeEvent().
   new QShortcut(QKeySequence::Close, this, [this] {
     if (!maybeHideToTray())
       close();
   });
 
+#ifdef Q_OS_MACOS
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
   installQuitHandler([this] { return !maybeHideToTray(); });
 #endif
