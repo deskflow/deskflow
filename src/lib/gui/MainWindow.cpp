@@ -49,6 +49,7 @@
 #include <QRegularExpressionValidator>
 #include <QScreen>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSignalBlocker>
 
 #include <memory>
@@ -161,6 +162,12 @@ MainWindow::MainWindow()
   restoreWindow();
 
 #ifdef Q_OS_MACOS
+  // A programmatic close skips the close-to-tray check in closeEvent().
+  new QShortcut(QKeySequence::Close, this, [this] {
+    if (!maybeHideToTray())
+      close();
+  });
+
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
   installQuitHandler([this] { return !maybeHideToTray(); });
 #endif
