@@ -182,6 +182,14 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
 
   // install the platform event queue
   m_events->adoptBuffer(new OSXEventQueueBuffer(m_events));
+
+  m_events->addHandler(EventTypes::OsxComputerLocalPointerInput, getEventTarget(), [this](const auto &e) {
+    const auto generation = *static_cast<const uint64_t *>(e.getData());
+    if (!m_isOnComputer && generation == m_localPointerGeneration.load()) {
+      LOG_DEBUG("restoring cursor after local pointer input");
+      showCursor();
+    }
+  });
 }
 
 OSXComputer::~OSXComputer()
@@ -190,6 +198,7 @@ OSXComputer::~OSXComputer()
 
   m_events->adoptBuffer(nullptr);
   m_events->removeHandler(EventTypes::System, m_events->getSystemTarget());
+  m_events->removeHandler(EventTypes::OsxComputerLocalPointerInput, getEventTarget());
 
   if (m_pmWatchThread) {
     // make sure the thread has setup the runloop.
@@ -643,6 +652,11 @@ void OSXComputer::fakeMouseWheel(ScrollDelta delta) const
 
 void OSXComputer::showCursor()
 {
+  // Local input may already have shown the client cursor before enter().
+  // Do not issue a second Quartz show for the same hide.
+  if (!m_isPrimary && !m_cursorHidden) {
+    return;
+  }
   LOG_DEBUG("showing cursor");
 
   CFStringRef propertyString = CFStringCreateWithCString(nullptr, "SetsCursorInBackground", kCFStringEncodingMacRoman);
@@ -661,11 +675,20 @@ void OSXComputer::showCursor()
 
   logCursorVisibility();
 
-  m_cursorHidden = false;
+  if (m_isPrimary || error == kCGErrorSuccess) {
+    m_cursorHidden = false;
+    if (!m_isPrimary) {
+      m_localPointerGeneration = 0;
+    }
+  }
 }
 
 void OSXComputer::hideCursor()
 {
+  if (!m_isPrimary && m_cursorHidden) {
+    m_localPointerGeneration = ++m_cursorHideGeneration;
+    return;
+  }
   LOG_DEBUG("hiding cursor");
 
   CFStringRef propertyString = CFStringCreateWithCString(nullptr, "SetsCursorInBackground", kCFStringEncodingMacRoman);
@@ -684,7 +707,12 @@ void OSXComputer::hideCursor()
 
   logCursorVisibility();
 
-  m_cursorHidden = true;
+  if (m_isPrimary || error == kCGErrorSuccess) {
+    m_cursorHidden = true;
+    if (!m_isPrimary) {
+      m_localPointerGeneration = ++m_cursorHideGeneration;
+    }
+  }
 }
 
 void OSXComputer::enable()
@@ -748,6 +776,7 @@ void OSXComputer::enable()
 
 void OSXComputer::disable()
 {
+  m_localPointerGeneration = 0;
   showCursor();
 
   // FIXME -- stop watching jump zones, stop capturing input
@@ -789,6 +818,7 @@ void OSXComputer::disable()
 
 void OSXComputer::enter()
 {
+  m_localPointerGeneration = 0;
   m_isOnComputer = true;
   showCursor();
 
@@ -1656,18 +1686,16 @@ bool OSXComputer::HotKeyItem::operator<(const HotKeyItem &x) const
 CGEventRef
 OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
 {
-  // this fix is really screwing with the correct show/hide behavior. it
-  // should be tested better before reintroducing.
-  return event;
-
   OSXComputer *computer = (OSXComputer *)refcon;
-  if (computer->m_cursorHidden && type == kCGEventMouseMoved) {
 
-    CGPoint pos = CGEventGetLocation(event);
-    if (pos.x != computer->m_xCenter || pos.y != computer->m_yCenter) {
-
-      LOG_DEBUG("show cursor on secondary, type=%d pos=%d,%d", type, pos.x, pos.y);
-      computer->showCursor();
+  const auto currentGeneration = computer->m_localPointerGeneration.load();
+  if (currentGeneration && isLocalPointerInput(type, event)) {
+    // The tap runs on a separate thread. Serialize visibility changes with
+    // enter()/leave() on the core event queue, and ignore stale queued input.
+    auto *generation = static_cast<uint64_t *>(malloc(sizeof(uint64_t)));
+    if (generation) {
+      *generation = currentGeneration;
+      computer->sendEvent(EventTypes::OsxComputerLocalPointerInput, generation);
     }
   }
   return event;
