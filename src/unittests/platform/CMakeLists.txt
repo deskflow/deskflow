@@ -12,7 +12,7 @@ if (WIN32)
   create_test(
     NAME MSWindowsKeyStateTests
     DEPENDS platform
-    LIBS base arch
+    LIBS arch base client io mt net server app
     SOURCE MSWindowsKeyStateTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
