@@ -73,6 +73,7 @@ MainWindow::MainWindow()
       m_menuHelp{new QMenu(this)},
       m_actionAbout{new QAction(this)},
       m_actionMinimize{new QAction(this)},
+      m_actionTrayMinimize{new QAction(this)},
       m_actionQuit{new QAction(this)},
       m_actionTrayQuit{new QAction(this)},
       m_actionRestore{new QAction(this)},
@@ -94,6 +95,10 @@ MainWindow::MainWindow()
   m_actionAbout->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::HelpAbout));
 
   m_actionMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
+  m_actionMinimize->setShortcut(QKeySequence::Close);
+  m_actionMinimize->setMenuRole(QAction::ApplicationSpecificRole);
+
+  m_actionTrayMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
   m_actionRestore->setIcon(QIcon::fromTheme(QStringLiteral("window-restore-pip")));
 
   if (!deskflow::platform::isWindows()) {
@@ -260,6 +265,7 @@ void MainWindow::connectSlots()
 
   connect(m_actionAbout, &QAction::triggered, this, &MainWindow::openAboutDialog);
   connect(m_actionMinimize, &QAction::triggered, this, &MainWindow::hide);
+  connect(m_actionTrayMinimize, &QAction::triggered, this, &MainWindow::hide);
 
   connect(m_actionQuit, &QAction::triggered, this, &MainWindow::close);
   connect(m_actionTrayQuit, &QAction::triggered, this, &MainWindow::close);
@@ -671,6 +677,8 @@ void MainWindow::createMenuBar()
   m_menuFile->addAction(m_actionRestartCore);
   m_menuFile->addAction(m_actionStopCore);
   m_menuFile->addSeparator();
+  m_menuFile->addAction(m_actionMinimize);
+  m_menuFile->addSeparator();
   m_menuFile->addAction(m_actionQuit);
 
   m_menuEdit->addAction(m_actionSettings);
@@ -693,9 +701,10 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionMinimize, m_actionRestore, m_actionTrayQuit}
+      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionTrayMinimize, m_actionRestore,
+       m_actionTrayQuit}
   );
-  trayMenu->insertSeparator(m_actionMinimize);
+  trayMenu->insertSeparator(m_actionTrayMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
   m_trayIcon->setContextMenu(trayMenu);
 
@@ -1045,7 +1054,7 @@ void MainWindow::hide()
   QMainWindow::hide();
 #endif
   m_actionRestore->setVisible(true);
-  m_actionMinimize->setVisible(false);
+  m_actionTrayMinimize->setVisible(false);
 }
 
 void MainWindow::changeEvent(QEvent *e)
@@ -1087,6 +1096,7 @@ void MainWindow::updateText()
   m_menuHelp->setTitle(tr("&Help"));
 
   m_actionMinimize->setText(tr("&Minimize to tray"));
+  m_actionTrayMinimize->setText(tr("&Minimize to tray"));
   m_actionQuit->setText(tr("&Quit"));
   m_actionTrayQuit->setText(tr("&Quit"));
   //: %1 will be the replaced with the appname
@@ -1158,7 +1168,7 @@ void MainWindow::showAndActivate()
   raise();
   activateWindow();
   m_actionRestore->setVisible(false);
-  m_actionMinimize->setVisible(true);
+  m_actionTrayMinimize->setVisible(true);
   if (!wasVisible)
     restoreWindow();
 }
