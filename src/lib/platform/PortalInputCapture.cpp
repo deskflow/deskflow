@@ -11,9 +11,11 @@
 #include "base/Event.h"
 #include "base/Log.h"
 #include "base/TMethodJob.h"
+#include "common/PlatformInfo.h"
 #include "common/Settings.h"
 #include "deskflow/ClipboardTypes.h"
 #include "platform/EiClipboard.h"
+#include "platform/XWaylandClipboard.h"
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
@@ -26,6 +28,8 @@
 #include <sys/socket.h> // for EIS fd hack, remove
 #include <sys/un.h>     // for EIS fd hack, remove
 
+#include <QDBusInterface>
+#include <QGuiApplication>
 #include <QBuffer>
 #include <QByteArray>
 #include <QByteArrayList>
@@ -176,6 +180,16 @@ PortalInputCapture::PortalInputCapture(EiComputer *computer, IEventQueue *events
 {
   // Create clipboard for primary clipboard ID
   m_clipboard = new EiClipboard(kClipboardClipboard);
+
+  if (QGuiApplication::platformName() == "xcb" && platform::isGnomeWayland()) {
+    QDBusInterface capture("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                           "org.freedesktop.portal.InputCapture", QDBusConnection::sessionBus());
+    const auto version = capture.property("version").toUInt();
+    if (version > 0 && version < 3) {
+      LOG_INFO("using XWayland clipboard for GNOME input capture");
+      m_xwaylandClipboard = std::make_unique<XWaylandClipboard>();
+    }
+  }
 
   m_glibMainLoop = g_main_loop_new(nullptr, true);
 
@@ -705,6 +719,9 @@ void PortalInputCapture::handleActivated(
 {
   LOG_DEBUG("portal cb activated, id=%d", activationId);
 
+  if (m_xwaylandClipboard && m_xwaylandClipboard->takeChanged())
+    m_computer->sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
+
   if (options) {
     gdouble x;
     gdouble y;
@@ -740,6 +757,8 @@ void PortalInputCapture::handleActivated(
   m_isActive = true;
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
+  if (m_xwaylandClipboard)
+    return;
   if (m_session) {
     LOG_DEBUG("reading clipboard selection on activation");
     m_computer->sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);

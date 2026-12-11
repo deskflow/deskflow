@@ -13,6 +13,7 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
+#include "common/PlatformInfo.h"
 #include "deskflow/ClientApp.h"
 #include "deskflow/ServerApp.h"
 #include "deskflow/ipc/CoreIpcServer.h"
@@ -74,6 +75,15 @@ int main(int argc, char **argv)
 #endif
 
   QApplication::setApplicationName(QStringLiteral("%1 Core").arg(kAppName));
+#ifdef Q_OS_LINUX
+  // Mutter bridges X selections to native Wayland applications. This only
+  // selects Qt's display connection; EI input still uses the Wayland portal.
+  if (argc > 1 && QByteArray(argv[1]).toLower() == "server" &&
+      deskflow::platform::isGnomeWayland() &&
+      !qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+    qputenv("QT_QPA_PLATFORM", "xcb;wayland");
+  }
+#endif
   QApplication app(argc, argv);
 
   Arch arch;

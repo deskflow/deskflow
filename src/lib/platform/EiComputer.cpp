@@ -16,6 +16,7 @@
 #include "deskflow/IComputer.h"
 #include "deskflow/OptionTypes.h"
 #include "platform/EiClipboard.h"
+#include "platform/XWaylandClipboard.h"
 #include "platform/EiEventQueueBuffer.h"
 #include "platform/EiKeyState.h"
 #include "platform/PortalInputCapture.h"
@@ -182,6 +183,8 @@ bool EiComputer::getClipboard(ClipboardID id, IClipboard *clipboard) const
 {
   // If using portal input capture, get clipboard from there
   if (m_portalInputCapture) {
+    if (auto *bridge = m_portalInputCapture->xwaylandClipboard())
+      return id == kClipboardClipboard && bridge->read(clipboard, maximumClipboardSize() * 1024);
     const auto sourceClipboard = m_portalInputCapture->getClipboard(id);
     if (!sourceClipboard) {
       return false;
@@ -490,6 +493,8 @@ bool EiComputer::setClipboard(ClipboardID id, const IClipboard *clipboard)
 
   // If using portal input capture, set clipboard there
   if (m_portalInputCapture) {
+    if (auto *bridge = m_portalInputCapture->xwaylandClipboard())
+      return id == kClipboardClipboard && bridge->write(clipboard);
     IClipboard *targetClipboard = m_portalInputCapture->getClipboard(id);
     if (!targetClipboard) {
       return false;

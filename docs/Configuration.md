@@ -641,3 +641,13 @@ section: links
 		down  = larry
 end
 ```
+
+### Clipboard sharing on a GNOME Wayland server
+
+On Ubuntu 26.04 with GNOME 50, enable clipboard sharing as usual and leave XWayland enabled.
+Deskflow uses the InputCapture portal for keyboard and mouse and Mutter's XWayland selection
+bridge for the clipboard. The server logs `using XWayland clipboard for GNOME input capture`
+when this path is active. The client needs no special configuration.
+
+To verify, copy text in a native Wayland app, move the pointer to the client and paste.
+Copy different text on the client, move back to the server and paste into the Wayland app.

@@ -17,6 +17,7 @@
 #include <libportal/inputcapture.h>
 #include <libportal/portal.h>
 
+#include <memory>
 #include <cstdint>
 #include <map>
 #include <utility>
@@ -25,6 +26,7 @@
 namespace deskflow {
 
 class EiClipboard;
+class XWaylandClipboard;
 
 class PortalInputCapture
 {
@@ -34,6 +36,7 @@ public:
 
   // Get the clipboard for the specified ID
   EiClipboard *getClipboard(ClipboardID id) const;
+  XWaylandClipboard *xwaylandClipboard() const { return m_xwaylandClipboard.get(); }
   void enable();
   void disable();
   void release();
@@ -171,6 +174,7 @@ private:
   std::vector<XdpInputCapturePointerBarrier *> m_barriers;
   std::vector<BarrierInfo> m_barrierInfo;
 
+  std::unique_ptr<XWaylandClipboard> m_xwaylandClipboard;
   EiClipboard *m_clipboard = nullptr;
 };
 

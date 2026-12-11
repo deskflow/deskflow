@@ -17,6 +17,11 @@ inline bool isWayland()
   return qEnvironmentVariable("XDG_SESSION_TYPE") == QStringLiteral("wayland");
 }
 
+inline bool isGnomeWayland()
+{
+  return isWayland() && qgetenv("XDG_CURRENT_DESKTOP").toLower().split(':').contains("gnome");
+}
+
 /**
  * @brief isWindows
  * @return Returns true if we are running on windows
