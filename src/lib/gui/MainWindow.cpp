@@ -1121,6 +1121,9 @@ void MainWindow::updateText()
     //: Quit shortcut
     m_actionQuit->setShortcut(QKeySequence(tr("Ctrl+Q")));
     m_actionTrayQuit->setShortcut(QKeySequence(tr("Ctrl+Q")));
+
+    //: Minimize to tray shortcut
+    m_actionMinimize->setShortcuts({QKeySequence(tr("Ctrl+W")), QKeySequence(QKeySequence::Close)});
   }
 }
 
