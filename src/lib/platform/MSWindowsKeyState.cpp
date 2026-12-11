@@ -192,7 +192,7 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x0a2 */ {kKeyControl_L},        // VK_LCONTROL
     /* 0x0a3 */ {kKeyControl_R},        // VK_RCONTROL
     /* 0x0a4 */ {kKeyAlt_L},            // VK_LMENU
-    /* 0x0a5 */ {kKeyAltGr},            // VK_RMENU
+    /* 0x0a5 */ {kKeyAlt_R},            // VK_RMENU
     /* 0x0a6 */ {kKeyNone},             // VK_BROWSER_BACK
     /* 0x0a7 */ {kKeyNone},             // VK_BROWSER_FORWARD
     /* 0x0a8 */ {kKeyNone},             // VK_BROWSER_REFRESH
@@ -449,7 +449,7 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x1a2 */ {kKeyControl_L},    // VK_LCONTROL
     /* 0x1a3 */ {kKeyControl_R},    // VK_RCONTROL
     /* 0x1a4 */ {kKeyAlt_L},        // VK_LMENU
-    /* 0x1a5 */ {kKeyAltGr},        // VK_RMENU
+    /* 0x1a5 */ {kKeyAlt_R},        // VK_RMENU
     /* 0x1a6 */ {kKeyWWWBack},      // VK_BROWSER_BACK
     /* 0x1a7 */ {kKeyWWWForward},   // VK_BROWSER_FORWARD
     /* 0x1a8 */ {kKeyWWWRefresh},   // VK_BROWSER_REFRESH
@@ -738,8 +738,25 @@ void MSWindowsKeyState::sendKeyEvent(
   }
 }
 
+void MSWindowsKeyState::toWindowsAltGr(KeyID &id, KeyModifierMask &mask)
+{
+  // the AltGr key is the right Alt key.  on layouts with AltGr, Windows
+  // adds the left Ctrl itself when the right Alt key is pressed.
+  if (id == kKeyAltGr) {
+    id = kKeyAlt_R;
+  }
+
+  // Windows has no AltGr modifier, AltGr is Ctrl+Alt.  servers that have
+  // a real AltGr modifier (e.g. Linux) send it in the mask with the
+  // character on the AltGr level, so ask for Ctrl+Alt instead.
+  if ((mask & KeyModifierAltGr) != 0) {
+    mask = (mask & ~KeyModifierAltGr) | KeyModifierControl | KeyModifierAlt;
+  }
+}
+
 void MSWindowsKeyState::fakeKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang)
 {
+  toWindowsAltGr(id, mask);
   KeyState::fakeKeyDown(id, mask, button, lang);
 }
 
@@ -747,6 +764,7 @@ bool MSWindowsKeyState::fakeKeyRepeat(
     KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang
 )
 {
+  toWindowsAltGr(id, mask);
   return KeyState::fakeKeyRepeat(id, mask, count, button, lang);
 }
 
@@ -1077,7 +1095,11 @@ void MSWindowsKeyState::getKeyMap(deskflow::KeyMap &keyMap)
           static const Modifier modifiers[] = {
               {VK_SHIFT, VK_SHIFT, 0x80u, KeyModifierShift},
               {VK_CAPITAL, VK_CAPITAL, 0x01u, KeyModifierCapsLock},
-              {VK_CONTROL, VK_MENU, 0x80u, KeyModifierAltGr}
+              // Windows has no AltGr modifier of its own: AltGr is Ctrl+Alt.
+              // keys on the AltGr level must require Ctrl+Alt, otherwise the
+              // key map releases Ctrl (or Alt) to match the server's mask and
+              // the key gets typed with plain Alt instead of AltGr.
+              {VK_CONTROL, VK_MENU, 0x80u, KeyModifierControl | KeyModifierAlt}
           };
           static const size_t s_numModifiers = sizeof(modifiers) / sizeof(modifiers[0]);
           static const size_t s_numCombinations = 1 << s_numModifiers;

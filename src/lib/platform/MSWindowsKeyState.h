@@ -85,6 +85,14 @@ public:
   //! @name accessors
   //@{
 
+  //! Convert a remote AltGr to the Windows equivalent
+  /*!
+  Windows has no AltGr modifier: AltGr is Ctrl+Alt and the AltGr key is
+  the right Alt key.  Changes \p id from kKeyAltGr to kKeyAlt_R and
+  replaces KeyModifierAltGr in \p mask with Ctrl+Alt.
+  */
+  static void toWindowsAltGr(KeyID &id, KeyModifierMask &mask);
+
   //! Map a virtual key to a button
   /*!
   Returns the button for the \p virtualKey.
