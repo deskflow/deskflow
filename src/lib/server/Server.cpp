@@ -141,11 +141,9 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
 #endif
   // Determine if scroll lock is already set. If so, lock the cursor to the
   // primary computer (unless the user has disabled lock to computer in config)
-  if (!m_disableLockToComputer && (m_primaryClient->getToggleMask() & KeyModifierScrollLock)) {
-    LOG_INFO("scroll lock is on, locking cursor to computer");
-    m_lockedToComputer = true;
-  } else if (m_defaultLockToComputerState) {
-    LOG_INFO("default computer lock is on, locking cursor to computer");
+  if (!m_disableLockToComputer &&
+      ((m_primaryClient->getToggleMask() & KeyModifierScrollLock) || m_defaultLockToComputerState)) {
+    LOG_INFO("cursor lock is on, locking cursor to computer");
     m_lockedToComputer = true;
   }
 }
