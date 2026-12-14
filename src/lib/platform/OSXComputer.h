@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -19,6 +19,7 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
 #include <map>
 #include <memory>
@@ -96,6 +97,9 @@ public:
   std::string getSecureInputApp() const override;
 
   void waitForCarbonLoop() const;
+
+  //! Whether the Command-Tab app switcher is open after a local input event, given whether it was before
+  static bool appSwitcherOpenAfter(bool open, CGEventType type, CGKeyCode key, CGEventFlags flags);
 
 protected:
   // IPlatformComputer overrides
@@ -251,6 +255,7 @@ private:
   std::vector<MouseButtonEventMapType> MouseButtonEventMap;
 
   bool m_cursorHidden;
+  std::atomic<bool> m_appSwitcherOpen = false; // written by the event tap thread, read in leave()
   CGPoint m_parkedCursor = CGPointZero;
   int m_warpPendingEvents = 0;
   static constexpr int WarpPendingEventLimit = 5;
