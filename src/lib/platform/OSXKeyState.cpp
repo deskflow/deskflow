@@ -13,6 +13,8 @@
 
 #include <Carbon/Carbon.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
+#include <dispatch/dispatch.h>
+#include <pthread.h>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -207,6 +209,26 @@ AutoTISInputSourceRef copyKeyboardLayoutForKeyTranslation()
   }
 
   return keyboardLayout;
+}
+
+struct ActiveGroupQuery
+{
+  CFDataRef id = nullptr;
+};
+
+void copyActiveGroupIdOnMain(void *context)
+{
+  auto *query = static_cast<ActiveGroupQuery *>(context);
+  std::lock_guard<std::mutex> lock(g_tisMutex);
+  AutoTISInputSourceRef keyboardLayout(TISCopyCurrentKeyboardLayoutInputSource(), CFRelease);
+  if (!keyboardLayout) {
+    return;
+  }
+  auto id = (CFDataRef)TISGetInputSourceProperty(keyboardLayout.get(), kTISPropertyInputSourceID);
+  if (id != nullptr) {
+    CFRetain(id);
+    query->id = id;
+  }
 }
 
 } // namespace
@@ -472,23 +494,29 @@ KeyModifierMask OSXKeyState::pollActiveModifiers() const
 
 int32_t OSXKeyState::pollActiveGroup() const
 {
-  AutoTISInputSourceRef keyboardLayout(nullptr, CFRelease);
-  CFDataRef id = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(g_tisMutex);
-    keyboardLayout = AutoTISInputSourceRef(TISCopyCurrentKeyboardLayoutInputSource(), CFRelease);
-    if (keyboardLayout)
-      id = (CFDataRef)TISGetInputSourceProperty(keyboardLayout.get(), kTISPropertyInputSourceID);
+  ActiveGroupQuery query;
+  if (pthread_main_np()) {
+    copyActiveGroupIdOnMain(&query);
+  } else {
+    // TIS/TSM require the main queue on macOS.  The event queue thread calls
+    // this for every forwarded key event, so dispatching here avoids the
+    // dispatch_assert_queue trap in HIToolbox.
+    dispatch_sync_f(dispatch_get_main_queue(), &query, copyActiveGroupIdOnMain);
   }
 
+  const CFDataRef id = query.id;
   GroupMap::const_iterator i = m_groupMap.find(id);
-  if (i != m_groupMap.end()) {
-    return i->second;
+  const bool found = i != m_groupMap.end();
+  const int32_t group = found ? i->second : 0;
+  if (id != nullptr) {
+    CFRelease(id);
   }
 
-  LOG_WARN("can't get the active group, use the first group instead");
+  if (!found) {
+    LOG_WARN("can't get the active group, use the first group instead");
+  }
 
-  return 0;
+  return group;
 }
 
 void OSXKeyState::pollPressedKeys(KeyButtonSet &pressedKeys) const
