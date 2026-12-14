@@ -29,7 +29,13 @@ class MSWindowsDropTarget;
 class MSWindowsComputer : public PlatformComputer
 {
 public:
-  MSWindowsComputer(bool isPrimary, bool useHooks, IEventQueue *events, bool enableLangSync = false);
+  MSWindowsComputer(
+      bool isPrimary,
+      bool useHooks,
+      IEventQueue *events,
+      bool enableLangSync = false,
+      bool usePrimaryMonitorBoundary = false
+  );
   ~MSWindowsComputer() override;
 
   //! @name manipulators
@@ -58,6 +64,7 @@ public:
   void *getEventTarget() const override;
   bool getClipboard(ClipboardID id, IClipboard *) const override;
   void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const override;
+  bool isPointOnSwitchMonitor(int32_t x, int32_t y) const override;
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
   /**
@@ -187,6 +194,20 @@ private: // HACK
   // update computer size cache
   void updateComputerShape();
 
+  // Return the bounds of the primary physical monitor using
+  // EnumDisplayMonitors/GetMonitorInfo. false means unknown.
+  bool getPrimaryMonitorBounds(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const;
+
+  struct MonitorQuery
+  {
+    bool found = false;
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t w = 0;
+    int32_t h = 0;
+  };
+  static BOOL CALLBACK enumPrimaryMonitorProc(HMONITOR hMonitor, HDC hdc, LPRECT rect, LPARAM lParam);
+
   // fix timer callback
   void handleFixes();
 
@@ -272,6 +293,17 @@ private:
 
   // true if system appears to have multiple monitors
   bool m_multimon = false;
+
+  // true if the switch boundary should be the primary physical monitor
+  // instead of the whole virtual desktop (multi-monitor hosts only).
+  bool m_usePrimaryMonitorBoundary = false;
+
+  // cached bounds of the primary physical monitor, refreshed with the shape
+  bool m_hasPrimaryMonitorBounds = false;
+  int32_t m_primaryX = 0;
+  int32_t m_primaryY = 0;
+  int32_t m_primaryW = 0;
+  int32_t m_primaryH = 0;
 
   // last mouse position
   int32_t m_xCursor = 0;

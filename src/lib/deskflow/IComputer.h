@@ -50,6 +50,17 @@ public:
   */
   virtual void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const = 0;
 
+  //! Is a point on the monitor used for cross-computer switching?
+  /*!
+  On multi-monitor hosts that restrict switching to one physical monitor,
+  this reports whether (x, y) lies on that monitor. The default implementation
+  accepts every point, preserving upstream behavior on other platforms.
+  */
+  virtual bool isPointOnSwitchMonitor(int32_t, int32_t) const
+  {
+    return true;
+  }
+
   //! Get cursor position
   /*!
   Return the current position of the cursor in \c x and \c y.

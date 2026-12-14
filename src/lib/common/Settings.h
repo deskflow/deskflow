@@ -117,6 +117,20 @@ public:
     inline static const auto Heartbeat = QStringLiteral("server/heartbeat");
     inline static const auto Protocol = QStringLiteral("server/protocol");
     inline static const auto RelativeMouseMoves = QStringLiteral("server/relativeMouseMoves");
+    // When enabled on Windows, the primary computer's switch boundary is the
+    // primary physical monitor instead of the whole virtual desktop. This lets
+    // a multi-monitor host switch to a neighbour from the primary monitor's
+    // right edge while keeping native movement across its other monitors.
+    inline static const auto UsePrimaryMonitorBoundary =
+        QStringLiteral("server/usePrimaryMonitorBoundary");
+    // Maximum pixels an oversized entry delta may move in one event when the
+    // primary monitor boundary is enabled (0 keeps the old drop behavior).
+    inline static const auto PrimaryMonitorEntryStep =
+        QStringLiteral("server/primaryMonitorEntryStep");
+    // How many pixels before the primary monitor edge the switch triggers
+    // when the primary monitor boundary is enabled (0 keeps the built-in 1).
+    inline static const auto PrimaryMonitorSwitchZone =
+        QStringLiteral("server/primaryMonitorSwitchZone");
     inline static const auto SwitchDelay = QStringLiteral("server/switchDelay");
     inline static const auto SwitchDoubleTap = QStringLiteral("server/switchDoubleTap");
     inline static const auto Win32KeepForeground = QStringLiteral("server/win32KeepForeground");
@@ -336,6 +350,9 @@ private:
     , Server::RelativeMouseMoves
     , Server::SwitchDelay
     , Server::SwitchDoubleTap
+    , Server::UsePrimaryMonitorBoundary
+    , Server::PrimaryMonitorEntryStep
+    , Server::PrimaryMonitorSwitchZone
     , Server::Win32KeepForeground
   };
 
@@ -364,6 +381,7 @@ private:
     , Server::EnableSwitchDoubleTap
     , Server::ExternalConfig
     , Server::RelativeMouseMoves
+    , Server::UsePrimaryMonitorBoundary
     , Server::XdpClipboardRetried
   };
 

@@ -149,13 +149,17 @@ This section contains options used when in server mode it will begin with `[serv
 | gridHeight         | int               | Height of the server's intenal grid used for the computer layout (default: 3)|
 | gridWidth          | int               | Width of the server's intenal grid used for the computer layout (default: 5) |
 | heartbeat          | int               | The server will expect each client to send a message no less than every `N` milliseconds. If no message arrives from a client within `3N` seconds the server forces that client to disconnect. If deskflow fails to detect clients disconnecting while the server is sleeping or vice versa, try using this option.|
+| primaryMonitorEntryStep | int (pixels) | Windows only. Maximum distance an oversized entry motion may move the client cursor in one event when `usePrimaryMonitorBoundary` is enabled. Lower values smooth fast entries, higher values keep motion closer to the physical mouse. Set to `0` to discard oversized entry motions. (default: 64) |
+| primaryMonitorSwitchZone | int (pixels) | Windows only. How many pixels before the primary monitor's right edge the server switches to the client when `usePrimaryMonitorBoundary` is enabled. A larger zone triggers slightly earlier. (default: 4) |
 | protocol           | `barrier` or `synergy` | The protocol to use when saying hello to clients. Can be set to barrier or synergy. If not set barrier is used as the default |
 |relativeMouseMoves  | `true` or `false` | If set to ''true'' then secondary computers move the mouse using relative rather than absolute mouse moves when and only when the cursor is locked to the computer (by ''Scroll Lock'' or a configured hot key). This is intended to make Deskflow work better with certain games. If set to ''false'' or not set then all mouse moves are absolute.|
 | switchDelay        | int               | Deskflow won't switch computers when the mouse reaches edge of a computer unless it stays on the edge for `N` milliseconds. This helps prevent unintentional switching when working near an edge. (default: 250)|
 | switchDoubleTap    | int               | Deskflow won't switch computers when the mouse reaches the edge of a computer unless it's moved away from the edge and then back to the edge within `N` milliseconds. With the option you have to quickly tap the edge twice to switch. This helps prevent unintentional switching when working near the edge.|
+| usePrimaryMonitorBoundary | `true` or `false` | Windows only. Use the primary physical monitor's right edge as the server's cross-computer switch boundary instead of the right edge of the whole virtual desktop. Native movement across the host's other monitors is unchanged. (default: false) |
 |win32KeepForeground | `true` or `false` | If set to ''true'' (the default), Deskflow will grab the foreground focus on a Windows server (thereby putting all other windows in the background) upon switching to a client. If set to ''false'', it will leave the currently foreground window in the foreground. Deskflow grabs the focus to avoid issues with other apps interfering with Deskflow's ability to read the hardware inputs. |
 
  - You can use both the ''switchDelay'' and ''switchDoubleTap'' options at the same time. Deskflow will switch when either requirement is satisfied.
+ - The `primaryMonitor*` options and `usePrimaryMonitorBoundary` apply to Windows servers only. `primaryMonitorEntryStep` and `primaryMonitorSwitchZone` take effect only when `usePrimaryMonitorBoundary` is enabled.
 
 ### Computer Settings
 

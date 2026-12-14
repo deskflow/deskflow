@@ -393,7 +393,14 @@ deskflow::Computer *ServerApp::createComputer()
 {
 #if defined(Q_OS_WIN)
   return new deskflow::Computer(
-      new MSWindowsComputer(true, Settings::value(Settings::Core::UseHooks).toBool(), getEvents()), getEvents()
+      new MSWindowsComputer(
+          true,
+          Settings::value(Settings::Core::UseHooks).toBool(),
+          getEvents(),
+          false,
+          Settings::value(Settings::Server::UsePrimaryMonitorBoundary).toBool()
+      ),
+      getEvents()
   );
 #elif defined(Q_OS_MACOS)
   return new deskflow::Computer(new OSXComputer(getEvents(), true), getEvents());

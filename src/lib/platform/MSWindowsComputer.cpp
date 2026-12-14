@@ -79,13 +79,20 @@
 HINSTANCE MSWindowsComputer::s_windowInstance = nullptr;
 MSWindowsComputer *MSWindowsComputer::s_computer = nullptr;
 
-MSWindowsComputer::MSWindowsComputer(bool isPrimary, bool useHooks, IEventQueue *events, bool enableLangSync)
+MSWindowsComputer::MSWindowsComputer(
+    bool isPrimary,
+    bool useHooks,
+    IEventQueue *events,
+    bool enableLangSync,
+    bool usePrimaryMonitorBoundary
+)
     : PlatformComputer(events),
       m_isPrimary(isPrimary),
       m_useHooks(useHooks),
       m_isOnComputer(m_isPrimary),
       m_hasMouse(GetSystemMetrics(SM_MOUSEPRESENT) != 0),
-      m_events(events)
+      m_events(events),
+      m_usePrimaryMonitorBoundary(usePrimaryMonitorBoundary && isPrimary)
 {
   LOG_DEBUG("settting up %s computer", m_isPrimary ? "primary" : "secondary");
 
@@ -433,6 +440,67 @@ void MSWindowsComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h)
   y = m_y;
   w = m_w;
   h = m_h;
+
+  // Optional multi-monitor switch boundary: expose only the primary physical
+  // monitor as this computer's shape when acting as the server. The desktop
+  // warp/clamp logic (MSWindowsDesks) keeps the full virtual-desktop shape
+  // set in updateComputerShape(), so native movement between the host's own
+  // monitors is untouched. Server-side switch detection, edge fractions and
+  // jump-zone avoidance all consume getShape(), so they now use the primary
+  // monitor right edge instead of the virtual desktop right edge.
+  if (m_usePrimaryMonitorBoundary && m_hasPrimaryMonitorBounds) {
+    x = m_primaryX;
+    y = m_primaryY;
+    w = m_primaryW;
+    h = m_primaryH;
+  }
+}
+
+bool MSWindowsComputer::isPointOnSwitchMonitor(int32_t x, int32_t y) const
+{
+  if (!m_usePrimaryMonitorBoundary || !m_hasPrimaryMonitorBounds) {
+    return true;
+  }
+  return x >= m_primaryX && x < m_primaryX + m_primaryW && y >= m_primaryY && y < m_primaryY + m_primaryH;
+}
+
+BOOL CALLBACK MSWindowsComputer::enumPrimaryMonitorProc(HMONITOR hMonitor, HDC, LPRECT, LPARAM lParam)
+{
+  auto *query = reinterpret_cast<MonitorQuery *>(lParam);
+  if (query == nullptr || query->found) {
+    return FALSE;
+  }
+  if (hMonitor == nullptr) {
+    return TRUE;
+  }
+  MONITORINFOEXW info{};
+  info.cbSize = sizeof(info);
+  if (GetMonitorInfoW(hMonitor, &info) == FALSE) {
+    return TRUE;
+  }
+  if ((info.dwFlags & MONITORINFOF_PRIMARY) == 0) {
+    return TRUE;
+  }
+  query->x = info.rcMonitor.left;
+  query->y = info.rcMonitor.top;
+  query->w = info.rcMonitor.right - info.rcMonitor.left;
+  query->h = info.rcMonitor.bottom - info.rcMonitor.top;
+  query->found = true;
+  return FALSE;
+}
+
+bool MSWindowsComputer::getPrimaryMonitorBounds(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const
+{
+  MonitorQuery query{};
+  EnumDisplayMonitors(nullptr, nullptr, &MSWindowsComputer::enumPrimaryMonitorProc, reinterpret_cast<LPARAM>(&query));
+  if (!query.found) {
+    return false;
+  }
+  x = query.x;
+  y = query.y;
+  w = query.w;
+  h = query.h;
+  return true;
 }
 
 void MSWindowsComputer::getCursorPos(int32_t &x, int32_t &y) const
@@ -664,6 +732,12 @@ void MSWindowsComputer::fakeInputEnd()
 
 int32_t MSWindowsComputer::getJumpZoneSize() const
 {
+  if (m_usePrimaryMonitorBoundary) {
+    const int32_t zone = Settings::value(Settings::Server::PrimaryMonitorSwitchZone).toInt();
+    if (zone > 0) {
+      return zone;
+    }
+  }
   return 1;
 }
 
@@ -1254,15 +1328,41 @@ bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
     LOG_VERBOSE("centering cursor on motion: %+d,%+d", m_xCenter, m_yCenter);
     warpCursorNoFlush(m_xCenter, m_yCenter);
 
-    // examine the motion.  if it's about the distance
-    // from the center of the computer to an edge then
-    // it's probably a bogus motion that we want to
-    // ignore (see warpCursorNoFlush() for a further
-    // description).
-    static int32_t bogusZoneSize = 10;
-    if (-x + bogusZoneSize > m_xCenter - m_x || x + bogusZoneSize > m_x + m_w - m_xCenter ||
-        -y + bogusZoneSize > m_yCenter - m_y || y + bogusZoneSize > m_y + m_h - m_yCenter) {
+    // In primary-monitor boundary mode the server's switch shape is the
+    // primary monitor while m_x/m_w still describe the whole virtual desktop.
+    // Use the same shape the server uses for switching so the center-warp
+    // heuristic matches the actual boundary; otherwise a delta that is only
+    // plausible against the virtual desktop (e.g. center -> primary right
+    // edge) is forwarded as real motion and jumps the client cursor to the
+    // far edge right after entering.
+    int32_t boundsX = m_x;
+    int32_t boundsY = m_y;
+    int32_t boundsW = m_w;
+    int32_t boundsH = m_h;
+    getShape(boundsX, boundsY, boundsW, boundsH);
+    const bool usePrimaryBounds = m_usePrimaryMonitorBoundary && m_hasPrimaryMonitorBounds;
 
+    static int32_t bogusZoneSize = 10;
+    const bool bogus = -x + bogusZoneSize > m_xCenter - boundsX ||
+                       x + bogusZoneSize > boundsX + boundsW - m_xCenter ||
+                       -y + bogusZoneSize > m_yCenter - boundsY ||
+                       y + bogusZoneSize > boundsY + boundsH - m_yCenter;
+    if (bogus) {
+      // Oversized deltas on entry are the user's fast motion from the
+      // recentered cursor to the edge. Forwarding them whole jumps the client
+      // cursor across the screen; dropping them freezes it until the user
+      // moves back. Forward a bounded step instead so the motion stays
+      // responsive without a full-screen jump. 0 keeps the old drop behavior.
+      if (usePrimaryBounds) {
+        const int32_t maxStep = Settings::value(Settings::Server::PrimaryMonitorEntryStep).toInt();
+        if (maxStep > 0) {
+          x = std::clamp(x, -maxStep, maxStep);
+          y = std::clamp(y, -maxStep, maxStep);
+          LOG_DEBUG("clamped entry delta motion: %+d,%+d (max %d)", x, y, maxStep);
+          sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(x, y));
+          return true;
+        }
+      }
       LOG_DEBUG("dropped bogus delta motion: %+d,%+d", x, y);
     } else {
       // send motion
@@ -1441,7 +1541,21 @@ void MSWindowsComputer::updateComputerShape()
   // check for multiple monitors
   m_multimon = (m_w != GetSystemMetrics(SM_CXSCREEN) || m_h != GetSystemMetrics(SM_CYSCREEN));
 
-  // tell the desks
+  // refresh cached primary-monitor bounds for the optional switch boundary
+  m_hasPrimaryMonitorBounds =
+      getPrimaryMonitorBounds(m_primaryX, m_primaryY, m_primaryW, m_primaryH);
+  if (m_usePrimaryMonitorBoundary) {
+    if (m_hasPrimaryMonitorBounds) {
+      LOG_INFO(
+          "primary monitor boundary enabled: %d,%d %dx%d", m_primaryX, m_primaryY, m_primaryW, m_primaryH
+      );
+    } else {
+      LOG_WARN("primary monitor boundary enabled but no primary monitor was found");
+    }
+  }
+
+  // tell the desks (always the full virtual desktop, so native movement
+  // between the host's own monitors is unchanged)
   m_desks->setShape(m_x, m_y, m_w, m_h, m_xCenter, m_yCenter, m_multimon);
 }
 

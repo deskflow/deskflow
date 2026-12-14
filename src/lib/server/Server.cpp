@@ -1680,6 +1680,16 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     return false;
   }
 
+  // Optional primary-monitor boundary (multi-monitor Windows hosts): only
+  // allow the switch if the cursor is genuinely on the monitor that owns the
+  // switch edge. Otherwise an unrelated monitor whose coordinates extend past
+  // the primary monitor would still provoke a jump to the right neighbour.
+  if (!m_active->isPointOnSwitchMonitor(x, y)) {
+    LOG_VERBOSE("cursor off switch monitor at %d,%d; suppressing switch", x, y);
+    noSwitch(x, y);
+    return false;
+  }
+
   // check both horizontally and vertically
   std::array<Direction, 2> dirs = {dirh, dirv};
   std::array<int32_t, 2> xs = {xh, x};
