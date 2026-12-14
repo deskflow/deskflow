@@ -900,6 +900,21 @@ bool OSXComputer::canLeave()
 void OSXComputer::leave()
 {
   if (m_isPrimary) {
+    // away from this computer we never see Command released (the client gets it), so an open app switcher would
+    // stay up and keep the cursor visible. cancel it, below our hid tap so the client doesn't get the escape.
+    // the switcher can't be open without Command held, which also covers a Command release the tap missed
+    const bool commandHeld =
+        (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & kCGEventFlagMaskCommand) != 0;
+    if (m_appSwitcherOpen.exchange(false) && commandHeld) {
+      for (const bool down : {true, false}) {
+        CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
+        CGEventSetFlags(escape, kCGEventFlagMaskCommand);
+        CGEventPost(kCGSessionEventTap, escape);
+        CFRelease(escape);
+      }
+      LOG_DEBUG("closing app switcher");
+    }
+
     CGEventRef exitEvent = CGEventCreate(nullptr);
     const CGPoint exit = CGEventGetLocation(exitEvent);
     CFRelease(exitEvent);
@@ -999,6 +1014,22 @@ void OSXComputer::setOptions(const OptionsList &)
 void OSXComputer::setSequenceNumber(uint32_t seqNum)
 {
   m_sequenceNumber = seqNum;
+}
+
+bool OSXComputer::appSwitcherOpenAfter(bool open, CGEventType type, CGKeyCode key, CGEventFlags flags)
+{
+  switch (type) {
+  case kCGEventKeyDown:
+    return (key == kVK_Tab && (flags & kCGEventFlagMaskCommand) != 0) || (open && key != kVK_Escape);
+  case kCGEventFlagsChanged:
+    return open && (flags & kCGEventFlagMaskCommand) != 0;
+  case kCGEventLeftMouseDown:
+  case kCGEventRightMouseDown:
+  case kCGEventOtherMouseDown:
+    return false;
+  default:
+    return open;
+  }
 }
 
 bool OSXComputer::isPrimary() const
@@ -1834,6 +1865,13 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type
 CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
 {
   OSXComputer *computer = (OSXComputer *)refcon;
+
+  if (computer->m_isOnComputer) {
+    computer->m_appSwitcherOpen = appSwitcherOpenAfter(
+        computer->m_appSwitcherOpen, type, (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode),
+        CGEventGetFlags(event)
+    );
+  }
 
   switch (type) {
   case kCGEventLeftMouseDown:
