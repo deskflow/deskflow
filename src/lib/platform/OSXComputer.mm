@@ -432,8 +432,10 @@ void OSXComputer::constructMouseButtonEventMap()
   }
 }
 
-void OSXComputer::postMouseEvent(CGPoint &pos) const
+void OSXComputer::postMouseEvent(CGPoint &pos, std::optional<CGPoint> relativeDelta) const
 {
+  const CGPoint requestedPos = pos;
+
   // check if cursor position is valid on the client display configuration
   // stkamp@users.sourceforge.net
   CGDisplayCount displayCount = 0;
@@ -481,11 +483,11 @@ void OSXComputer::postMouseEvent(CGPoint &pos) const
   CGEventSetFlags(event, modifiers);
 
   // Set movement deltas to fix issues with certain 3D programs
-  SInt64 deltaX = pos.x;
-  deltaX -= m_xCursor;
-
-  SInt64 deltaY = pos.y;
-  deltaY -= m_yCursor;
+  // Preserve relative input only on axes clipped to the display bounds.
+  const SInt64 deltaX = relativeDelta && pos.x != requestedPos.x ? static_cast<SInt64>(relativeDelta->x)
+                                                                 : static_cast<SInt64>(pos.x) - m_xCursor;
+  const SInt64 deltaY = relativeDelta && pos.y != requestedPos.y ? static_cast<SInt64>(relativeDelta->y)
+                                                                 : static_cast<SInt64>(pos.y) - m_yCursor;
 
   CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, deltaX);
   CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, deltaY);
@@ -616,7 +618,7 @@ void OSXComputer::fakeMouseRelativeMove(int32_t dx, int32_t dy) const
   m_yCursor = static_cast<int32_t>(oldPos.y);
   pos.x = oldPos.x + dx;
   pos.y = oldPos.y + dy;
-  postMouseEvent(pos);
+  postMouseEvent(pos, CGPointMake(dx, dy));
 
   // we now assume we don't know the current cursor position
   m_cursorPosValid = false;
