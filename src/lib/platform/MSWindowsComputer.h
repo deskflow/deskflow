@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "base/Stopwatch.h"
 #include "deskflow/PlatformComputer.h"
 #include "platform/MSWindowsHook.h"
 #include "platform/MSWindowsPowerManager.h"
@@ -276,6 +277,13 @@ private:
   // last mouse position
   int32_t m_xCursor = 0;
   int32_t m_yCursor = 0;
+
+  // motion events dropped in a row because the cursor was not parked at the
+  // center while a secondary computer is active
+  int m_unparkedDrops = 0;
+
+  // time since the cursor was last parked at the center on leaving
+  Stopwatch m_parkSettle;
 
   // last clipboard
   uint32_t m_sequenceNumber = 0;

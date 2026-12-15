@@ -290,6 +290,8 @@ void MSWindowsComputer::leave()
   m_desks->leave(m_keyLayout);
 
   if (m_isPrimary) {
+    m_unparkedDrops = 0;
+    m_parkSettle.reset();
     LOG_VERBOSE("centering cursor on leave: %+d, %+d", m_xCenter, m_yCenter);
     warpCursor(m_xCenter, m_yCenter);
 
@@ -1216,27 +1218,92 @@ bool MSWindowsComputer::onMouseButton(WPARAM wParam, LPARAM lParam)
 }
 
 // here's how mouse movements are sent across the network to a client:
-//   1. deskflow checks the mouse position on server computer
-//   2. records the delta (current x,y minus last x,y)
-//   3. records the current x,y as "last" (so we can calc delta next time)
-//   4. on the server, puts the cursor back to the center of the computer
-//      - remember the cursor is hidden on the server at this point
-//      - this actually records the current x,y as "last" a second time (it
-//      seems)
+//   1. on leaving the server computer, deskflow parks the (hidden) cursor at
+//      the center of the server computer
+//   2. the hook eats every mouse motion, so the cursor stays parked and the
+//      hook reports the center plus the motion of that one event
+//   3. deskflow records the delta (reported x,y minus the center)
+//   4. if something moved the cursor away from the center, deskflow drops
+//      the motion that cannot be measured and parks the cursor again
 //   5. sends the delta movement to the client (could be +1,+1 or -1,+4 for
 //   example)
 bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
 {
-  // compute motion delta (relative to the last known
-  // mouse position)
-  int32_t x = mx - m_xCursor;
-  int32_t y = my - m_yCursor;
+  // ignore if message posted prior to last mark change.
+  if (ignore()) {
+    return true;
+  }
 
-  LOG_VERBOSE("mouse move - motion delta: %+d=(%+d - %+d),%+d=(%+d - %+d)", x, mx, m_xCursor, y, my, m_yCursor);
+  // compute motion delta. on this computer, measure from the last known
+  // mouse position. while a secondary computer is active the hook eats
+  // every motion event, so the real cursor does not move: each reported
+  // position is the center, where we park the cursor, plus that one event's
+  // motion. measure from the center in that case. measuring from the
+  // previous report instead goes wrong when a report was queued before the
+  // last re-centering: it produces a phantom motion in the opposite
+  // direction, which with high polling rate mice makes the cursor jitter on
+  // the secondary computer and keeps cancelling the switch delay at its edge.
+  int32_t xFrom = m_xCursor;
+  int32_t yFrom = m_yCursor;
+  bool recenter = false;
+  if (!m_isOnComputer) {
+    xFrom = m_xCenter;
+    yFrom = m_yCenter;
 
-  // ignore if the mouse didn't move or if message posted prior
-  // to last mark change.
-  if (ignore() || (x == 0 && y == 0)) {
+    // the reports only make sense once the cursor is actually parked at the
+    // center. right after leaving this computer windows can take a few
+    // milliseconds to apply the warp, and the hook reports positions in
+    // between that belong to neither place; measuring those sends a large
+    // jump to the secondary computer. so until the cursor is parked, drop
+    // the motion (and any queued behind it) and park it again. this only
+    // ever covers a few milliseconds; if the cursor cannot be parked (e.g.
+    // something keeps clipping it) we stop dropping after a few tries.
+    static const int kMaxUnparkedDrops = 8;
+    POINT pos;
+    if (!getThisCursorPos(&pos)) {
+      recenter = true;
+    } else if (pos.x != m_xCenter || pos.y != m_yCenter) {
+      if (m_unparkedDrops < kMaxUnparkedDrops) {
+        ++m_unparkedDrops;
+        MSG queued;
+        int dropped = 1;
+        while (PeekMessage(&queued, nullptr, DESKFLOW_MSG_MOUSE_MOVE, DESKFLOW_MSG_MOUSE_MOVE, PM_REMOVE)) {
+          ++dropped;
+        }
+        LOG_VERBOSE(
+            "cursor not parked (at %+d,%+d), dropped %d moves, centering cursor: %+d,%+d", pos.x, pos.y, dropped,
+            m_xCenter, m_yCenter
+        );
+        warpCursorNoFlush(m_xCenter, m_yCenter);
+        m_parkSettle.reset();
+        return true;
+      }
+      xFrom = pos.x;
+      yFrom = pos.y;
+      recenter = true;
+    } else {
+      m_unparkedDrops = 0;
+    }
+  }
+  int32_t x = mx - xFrom;
+  int32_t y = my - yFrom;
+
+  LOG_VERBOSE("mouse move - motion delta: %+d=(%+d - %+d),%+d=(%+d - %+d)", x, mx, xFrom, y, my, yFrom);
+
+  // another program (e.g. a game keeping the cursor inside its window) can
+  // move the cursor right after we park it, so a few reports from just after
+  // leaving or re-parking can still come from somewhere else. a single
+  // physical motion is never that large, so drop such reports briefly.
+  static const int32_t kSettleMaxDelta = 200;
+  static const double kSettleTime = 0.1;
+  if (!m_isOnComputer && m_parkSettle.getTime() < kSettleTime &&
+      (x > kSettleMaxDelta || x < -kSettleMaxDelta || y > kSettleMaxDelta || y < -kSettleMaxDelta)) {
+    LOG_VERBOSE("dropped motion from before the cursor settled: %+d,%+d", x, y);
+    return true;
+  }
+
+  // ignore if the mouse didn't move
+  if (x == 0 && y == 0) {
     return true;
   }
 
@@ -1247,12 +1314,14 @@ bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
     // motion on primary computer
     sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
   } else {
-    // the motion is on the secondary computer, so we warp mouse back to
-    // center on the server computer. if we don't do this, then the mouse
-    // will always try to return to the original entry point on the
-    // secondary computer.
-    LOG_VERBOSE("centering cursor on motion: %+d,%+d", m_xCenter, m_yCenter);
-    warpCursorNoFlush(m_xCenter, m_yCenter);
+    // the motion is on the secondary computer. the hook keeps the cursor
+    // parked at the center, so there is no need to warp it back on every
+    // motion (a warp also discards the motion queued while it happens),
+    // except when it could not be parked above.
+    if (recenter) {
+      LOG_VERBOSE("centering cursor on motion: %+d,%+d", m_xCenter, m_yCenter);
+      warpCursorNoFlush(m_xCenter, m_yCenter);
+    }
 
     // examine the motion.  if it's about the distance
     // from the center of the computer to an edge then

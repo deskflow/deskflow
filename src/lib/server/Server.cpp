@@ -829,8 +829,16 @@ bool Server::isSwitchOkay(
   if (!allowSwitch && m_switchWaitDelay > 0.0) {
     if (isNewDirection || !isSwitchWaitStarted()) {
       startSwitchWait(x, y);
+      preventSwitch = true;
+    } else if (m_switchWaitElapsed.getTime() < m_switchWaitDelay) {
+      preventSwitch = true;
+    } else {
+      // the wait is over but its timer has not fired: the event queue only
+      // runs timers when it has no other events, so a steady stream of
+      // motion (a high polling rate mouse pushing against the edge) holds
+      // the timer back for as long as the user keeps pushing. switch now.
+      LOG_VERBOSE("switch wait elapsed");
     }
-    preventSwitch = true;
   }
 
   // are we in a locked corner?  first check if computer has the option set
@@ -963,6 +971,7 @@ void Server::startSwitchWait(int32_t x, int32_t y)
   m_switchWaitX = x;
   m_switchWaitY = y;
   m_switchWaitTimer = m_events->newOneShotTimer(m_switchWaitDelay, this);
+  m_switchWaitElapsed.reset();
   LOG_VERBOSE("waiting to switch");
 }
 

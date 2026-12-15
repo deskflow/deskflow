@@ -392,6 +392,7 @@ private:
   BaseClientProxy *m_switchComputer = nullptr;
   double m_switchWaitDelay = 0.0;
   EventQueueTimer *m_switchWaitTimer = nullptr;
+  Stopwatch m_switchWaitElapsed;
 
   // delay for double-tap computer switching
   double m_switchTwoTapDelay = 0.0;
