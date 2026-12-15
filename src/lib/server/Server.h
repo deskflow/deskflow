@@ -300,6 +300,7 @@ private:
 
   // send computer options to \c client
   void sendOptions(BaseClientProxy *client) const;
+  bool clipboardSharingEnabledFor(const BaseClientProxy *client) const;
 
   // process options from configuration
   void processOptions();

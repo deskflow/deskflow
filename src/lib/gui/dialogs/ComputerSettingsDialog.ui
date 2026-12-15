@@ -616,6 +616,19 @@
             </property>
            </widget>
           </item>
+          <item>
+           <widget class="QCheckBox" name="chkClipboardSharing">
+            <property name="toolTip">
+             <string>When disabled, this computer neither sends nor receives clipboard data. The server computer always shares its clipboard.</string>
+            </property>
+            <property name="text">
+             <string>Share clipboard</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>

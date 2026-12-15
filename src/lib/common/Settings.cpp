@@ -532,6 +532,8 @@ QVariant Settings::computerDefaults(const QString &key)
     return false;
   if (key.endsWith("switchCornerSize"))
     return 0;
+  if (key == "clipboardSharing")
+    return true;
   if (key == "modifierAlt")
     return keyboardModifierToOption(KeyboardModifier::Alt);
   if (key == "modifierAltGr")

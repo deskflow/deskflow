@@ -466,7 +466,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 
     // update the primary client's clipboards if we're leaving the
     // primary computer.
-    if (m_active == m_primaryClient && m_enableClipboard) {
+    if (m_active == m_primaryClient && m_enableClipboard && clipboardSharingEnabledFor(m_primaryClient)) {
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         const ClipboardInfo &clipboard = m_clipboards[id];
         if (clipboard.m_clipboardOwner == getName(m_primaryClient)) {
@@ -496,7 +496,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
     // enter new computer
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
 
-    if (m_enableClipboard) {
+    if (m_enableClipboard && clipboardSharingEnabledFor(m_active)) {
       // send the clipboard data to new active computer
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         // Hackity hackity hack
@@ -1055,10 +1055,11 @@ void Server::sendOptions(BaseClientProxy *client) const
 {
   OptionsList optionsList;
 
-  // look up options for client
-  const Config::ScreenOptions *options = m_config->getOptions(getName(client));
+  // look up global options first, then the client's own options, so that
+  // per-client options (e.g. clipboard sharing) override the global ones.
+  // Clients apply options in order, last one wins.
+  const Config::ScreenOptions *options = m_config->getOptions("");
   if (options != nullptr) {
-    // convert options to a more convenient form for sending
     optionsList.reserve(2 * options->size());
     for (auto [optionId, optionValue] : *options) {
       optionsList.push_back(optionId);
@@ -1066,10 +1067,9 @@ void Server::sendOptions(BaseClientProxy *client) const
     }
   }
 
-  // look up global options
-  options = m_config->getOptions("");
+  // look up options for client
+  options = m_config->getOptions(getName(client));
   if (options != nullptr) {
-    // convert options to a more convenient form for sending
     optionsList.reserve(optionsList.size() + 2 * options->size());
     for (auto [optionId, optionValue] : *options) {
       optionsList.push_back(optionId);
@@ -1080,6 +1080,19 @@ void Server::sendOptions(BaseClientProxy *client) const
   // send the options
   client->resetOptions();
   client->setOptions(optionsList);
+}
+
+bool Server::clipboardSharingEnabledFor(const BaseClientProxy *client) const
+{
+  const Config::ScreenOptions *options = m_config->getOptions(getName(client));
+  if (options == nullptr) {
+    return true;
+  }
+  const auto option = options->find(kOptionClipboardSharing);
+  if (option == options->end()) {
+    return true;
+  }
+  return option->second != 0;
 }
 
 void Server::processOptions()
@@ -1175,6 +1188,12 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   if (!m_clientSet.contains(grabber)) {
     return;
   }
+
+  if (!clipboardSharingEnabledFor(grabber)) {
+    LOG_DEBUG("ignored clipboard grab from \"%s\" (sharing disabled for this computer)", getName(grabber).c_str());
+    return;
+  }
+
   const auto *info = static_cast<const IComputer::ClipboardInfo *>(event.getData());
 
   // ignore grab if sequence number is old.  always allow primary
@@ -1201,12 +1220,13 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
 
   // tell all other computers to take ownership of clipboard.  tell the
-  // grabber that it's clipboard isn't dirty.
+  // grabber that it's clipboard isn't dirty. computers that opted out of
+  // clipboard sharing are left alone.
   for (auto index = m_clients.begin(); index != m_clients.end(); ++index) {
     BaseClientProxy *client = index->second;
     if (client == grabber) {
       client->setClipboardDirty(info->m_id, false);
-    } else {
+    } else if (clipboardSharingEnabledFor(client)) {
       client->grabClipboard(info->m_id);
     }
   }
@@ -1445,6 +1465,11 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
 
 void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum)
 {
+  if (!clipboardSharingEnabledFor(sender)) {
+    LOG_DEBUG("ignored clipboard update from \"%s\" (sharing disabled for this computer)", getName(sender).c_str());
+    return;
+  }
+
   ClipboardInfo &clipboard = m_clipboards[id];
 
   // ignore update if sequence number is old
@@ -1475,14 +1500,20 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
   LOG_INFO("computer \"%s\" updated clipboard %d", clipboard.m_clipboardOwner.c_str(), id);
   clipboard.m_clipboardData = data;
 
-  // tell all clients except the sender that the clipboard is dirty
+  // tell all clients except the sender that the clipboard is dirty.
+  // the sender always participates (checked above), computers that opted
+  // out of clipboard sharing are not told.
   for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {
     BaseClientProxy *client = index->second;
-    client->setClipboardDirty(id, client != sender);
+    if (clipboardSharingEnabledFor(client)) {
+      client->setClipboardDirty(id, client != sender);
+    }
   }
 
   // send the new clipboard to the active computer
-  m_active->setClipboard(id, &clipboard.m_clipboard);
+  if (clipboardSharingEnabledFor(m_active)) {
+    m_active->setClipboard(id, &clipboard.m_clipboard);
+  }
 }
 
 void Server::onScreensaver(bool activated)

@@ -59,6 +59,13 @@ ComputerSettingsDialog::ComputerSettingsDialog(QWidget *parent, Computer *comput
 
   ui->chkWeakX11Focus->setChecked(Settings::value(Settings::Computer::WeakX11Focus.arg(m_computer->name())).toBool());
 
+  ui->chkClipboardSharing->setChecked(
+      Settings::value(Settings::Computer::ClipboardSharing.arg(m_computer->name())).toBool()
+  );
+  // the server stores and relays the shared clipboard, so it always
+  // participates in clipboard sharing
+  ui->chkClipboardSharing->setEnabled(!m_computer->isServer());
+
   ui->chkFixCapsLock->setChecked(m_computer->fix(CapsLock));
   ui->chkFixNumLock->setChecked(m_computer->fix(NumLock));
   ui->chkFixScrollLock->setChecked(m_computer->fix(ScrollLock));
@@ -123,6 +130,12 @@ void ComputerSettingsDialog::accept()
   m_computer->setFix(XTest, ui->chkFixXTest->isChecked());
 
   Settings::setValue(Settings::Computer::WeakX11Focus.arg(m_computer->name()), ui->chkWeakX11Focus->isChecked());
+
+  if (!m_computer->isServer()) {
+    Settings::setValue(
+        Settings::Computer::ClipboardSharing.arg(m_computer->name()), ui->chkClipboardSharing->isChecked()
+    );
+  }
 
   QDialog::accept();
 }

@@ -9,6 +9,10 @@
 
 #include "server/Config.h"
 
+#include "common/Settings.h"
+
+#include <QDir>
+
 class OnlySystemFilter : public InputFilter::Condition
 {
 public:
@@ -159,6 +163,32 @@ void ServerConfigTests::equalityCheck_diff_neighbours3()
   QVERIFY(b.addComputer("computerC"));
   QVERIFY(b.connect("computerA", Direction::Bottom, 0.0f, 0.5f, "computerC", 0.5f, 1.0f));
   QVERIFY(a != b);
+}
+
+void ServerConfigTests::addComputer_clipboardSharing()
+{
+  QDir().mkpath(QStringLiteral("tmp/test"));
+  Settings::setSettingsFile(QStringLiteral("tmp/test/Deskflow.conf"));
+  Settings::setValue(Settings::Computer::ClipboardSharing.arg(QStringLiteral("computerNoShare")), false);
+
+  Config config(nullptr);
+  QVERIFY(config.addComputer("computerNoShare"));
+  QVERIFY(config.addComputer("computerShare"));
+
+  const auto *noShareOptions = config.getOptions("computerNoShare");
+  QVERIFY(noShareOptions != nullptr);
+  auto noShareValue = noShareOptions->find(kOptionClipboardSharing);
+  QVERIFY(noShareValue != noShareOptions->end());
+  QCOMPARE(noShareValue->second, 0);
+
+  // no clipboardSharing key stored for this computer: sharing defaults to on
+  const auto *shareOptions = config.getOptions("computerShare");
+  QVERIFY(shareOptions != nullptr);
+  auto shareValue = shareOptions->find(kOptionClipboardSharing);
+  QVERIFY(shareValue != shareOptions->end());
+  QCOMPARE(shareValue->second, 1);
+
+  Settings::setValue(Settings::Computer::ClipboardSharing.arg(QStringLiteral("computerNoShare")), QVariant());
 }
 
 QTEST_MAIN(ServerConfigTests)

@@ -63,6 +63,10 @@ bool Config::addComputer(const std::string &name)
       Settings::value(Settings::Computer::HalfDuplexScrollLock.arg(computer)).toBool()
   );
   addOption(
+      name, kOptionClipboardSharing,
+      Settings::value(Settings::Computer::ClipboardSharing.arg(computer)).toBool()
+  );
+  addOption(
       name, kOptionXTestXineramaUnaware,
       Settings::value(Settings::Computer::XtestIsXineramaUnaware.arg(computer)).toBool()
   );
@@ -211,8 +215,8 @@ bool Config::addOption(const std::string &name, OptionID option, OptionValue val
     return false;
   }
 
-  // add option
-  options->insert(std::make_pair(option, value));
+  // add option (overwrite any existing value for this option)
+  (*options)[option] = value;
   return true;
 }
 
