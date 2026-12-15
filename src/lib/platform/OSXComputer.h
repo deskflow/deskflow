@@ -106,7 +106,7 @@ protected:
 private:
   bool updateComputerShape();
   bool updateComputerShape(const CGDirectDisplayID, const CGDisplayChangeSummaryFlags);
-  void postMouseEvent(CGPoint &) const;
+  void postMouseEvent(CGPoint &, const CGPoint *relativeDelta = nullptr) const;
 
   // convenience function to send events
   void sendEvent(EventTypes type, void * = nullptr) const;
