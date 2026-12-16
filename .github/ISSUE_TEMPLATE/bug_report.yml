@@ -88,13 +88,29 @@ body:
         3. Click 'Apply'
 
   - type: textarea
-    id: logs
+    id: logs_client
     attributes:
-      label: Log output
+      label: Log output (client)
       description: |
-        Please copy and paste any relevant log output.
+        Please copy and paste any relevant log output from the client.
       value: |
         <details><summary><h3> Show log </h3></summary>
+
+        <!-- Please paste your log into the code block below -->
+        ```ceylon
+
+        ```
+
+        </details>
+        
+  - type: textarea
+    id: logs_server
+    attributes:
+      label: Log output (Server)
+      description: |
+        Please copy and paste any relevant log output from the server.
+      value: |
+        <details><summary><h3> Show server log </h3></summary>
 
         <!-- Please paste your log into the code block below -->
         ```ceylon
