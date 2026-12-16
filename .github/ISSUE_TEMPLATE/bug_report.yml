@@ -36,7 +36,20 @@ body:
   - type: textarea
     id: version
     attributes:
-      label: Deskflow version info
+      label: Deskflow version info (client)
+      description: Please paste only the Deskflow version info, accessible via the **Help** menu in the **About** dialog using the **Copy version info** button.
+      placeholder: |
+        Deskflow: 1.2.3.4 (deadc0de)
+        Qt: 3.2.1
+        System: Hannah Montana Linux (Workstation Edition)
+        Session: Unity (Compiz)
+    validations:
+      required: true
+
+  - type: textarea
+    id: version
+    attributes:
+      label: Deskflow version info (server)
       description: Please paste only the Deskflow version info, accessible via the **Help** menu in the **About** dialog using the **Copy version info** button.
       placeholder: |
         Deskflow: 1.2.3.4 (deadc0de)
