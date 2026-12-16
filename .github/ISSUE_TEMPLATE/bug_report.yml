@@ -34,7 +34,7 @@ body:
           required: true
 
   - type: textarea
-    id: version
+    id: version_client
     attributes:
       label: Deskflow version info (client)
       description: Please paste only the Deskflow version info, accessible via the **Help** menu in the **About** dialog using the **Copy version info** button.
@@ -47,7 +47,7 @@ body:
       required: true
 
   - type: textarea
-    id: version
+    id: version_server
     attributes:
       label: Deskflow version info (server)
       description: Please paste only the Deskflow version info, accessible via the **Help** menu in the **About** dialog using the **Copy version info** button.
