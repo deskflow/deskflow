@@ -10,6 +10,7 @@
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "common/Settings.h"
 #include "client/Client.h"
 #include "deskflow/Clipboard.h"
 #include "deskflow/ClipboardChunk.h"
@@ -546,7 +547,7 @@ void ServerProxy::setClipboard()
 
     // forward
     Clipboard clipboard;
-    clipboard.unmarshall(m_clipboardDataCached, 0);
+    clipboard.unmarshall(m_clipboardDataCached, 0, id == kClipboardClipboard && m_fileClipboardEnabled);
     m_client->setClipboard(id, &clipboard);
     m_clipboardDataCached.clear();
     m_clipboardDataCached.shrink_to_fit();
@@ -743,6 +744,7 @@ void ServerProxy::resetOptions()
   LOG_VERBOSE("recv reset options");
 
   // forward
+  m_fileClipboardEnabled = false;
   m_client->resetOptions();
 
   // reset keep alive
@@ -768,6 +770,18 @@ void ServerProxy::setOptions()
 
   // forward
   m_client->setOptions(options);
+
+  m_fileClipboardEnabled = false;
+  for (size_t i = 0; i < options.size(); i += 2) {
+    if (options[i] == kOptionClipboardFiles && options[i + 1] == 1) {
+#ifdef _WIN32
+      m_fileClipboardEnabled = m_stream->isPeerAuthenticated() &&
+                               Settings::value(Settings::Security::ClipboardFiles).toBool();
+#endif
+      ProtocolUtil::writef(m_stream, kMsgCClipboardFiles, m_fileClipboardEnabled ? 1 : 0);
+      break;
+    }
+  }
 
   // update modifier table
   for (uint32_t i = 0, n = (uint32_t)options.size(); i < n; i += 2) {

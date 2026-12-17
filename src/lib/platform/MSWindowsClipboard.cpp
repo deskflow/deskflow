@@ -84,6 +84,10 @@ bool MSWindowsClipboard::empty()
 
 void MSWindowsClipboard::add(Format format, const std::string &data)
 {
+  // The Windows computer publishes backing files separately.
+  if (format == Format::FileBundle)
+    return;
+
   // exit early if there is no data to prevent spurious "failed to convert clipboard data" errors
   if (data.empty()) {
     LOG_DEBUG("not adding 0 bytes to clipboard format: %d", format);

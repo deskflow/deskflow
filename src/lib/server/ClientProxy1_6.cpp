@@ -7,11 +7,15 @@
 #include "server/ClientProxy1_6.h"
 
 #include "base/Log.h"
+#include "common/Settings.h"
+#include "deskflow/OptionTypes.h"
 #include "deskflow/ClipboardChunk.h"
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
 #include "server/Server.h"
+
+#include <cstring>
 
 //
 // ClientProxy1_6
@@ -38,6 +42,8 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
     // this clipboard is now clean
     m_clipboard[id].m_dirty = false;
     Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
+    if (!m_fileClipboardEnabled)
+      m_clipboard[id].m_clipboard.remove(IClipboard::Format::FileBundle);
 
     std::string data = m_clipboard[id].m_clipboard.marshall();
 
@@ -46,6 +52,36 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
 
     StreamChunker::sendClipboard(data, size, id, 0, m_events, this);
   }
+}
+
+void ClientProxy1_6::setOptions(const OptionsList &options)
+{
+#ifdef _WIN32
+  m_fileClipboardOffered = getStream()->isPeerAuthenticated() &&
+                           Settings::value(Settings::Security::ClipboardFiles).toBool();
+#endif
+  if (!m_fileClipboardOffered) {
+    m_fileClipboardEnabled = false;
+    ClientProxy1_5::setOptions(options);
+    return;
+  }
+
+  auto advertisedOptions = options;
+  advertisedOptions.push_back(kOptionClipboardFiles);
+  advertisedOptions.push_back(1);
+  ClientProxy1_5::setOptions(advertisedOptions);
+}
+
+bool ClientProxy1_6::parseMessage(const uint8_t *code)
+{
+  if (std::memcmp(code, kMsgCClipboardFiles, 4) != 0)
+    return ClientProxy1_5::parseMessage(code);
+
+  uint8_t accepted = 0;
+  if (!ProtocolUtil::readf(getStream(), kMsgCClipboardFiles + 4, &accepted) || accepted > 1)
+    return false;
+  m_fileClipboardEnabled = m_fileClipboardOffered && accepted == 1;
+  return true;
 }
 
 bool ClientProxy1_6::recvClipboard()
@@ -67,7 +103,7 @@ bool ClientProxy1_6::recvClipboard()
          m_clipboardDataCached.size())
     );
     // save clipboard
-    m_clipboard[id].m_clipboard.unmarshall(m_clipboardDataCached, 0);
+    m_clipboard[id].m_clipboard.unmarshall(m_clipboardDataCached, 0, id == kClipboardClipboard && m_fileClipboardEnabled);
     m_clipboard[id].m_sequenceNumber = seq;
     m_clipboardDataCached.clear();
     m_clipboardDataCached.shrink_to_fit();

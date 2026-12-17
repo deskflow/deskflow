@@ -946,6 +946,9 @@ extern const char *const kMsgDMouseWheel1_0;
  */
 extern const char *const kMsgDClipboard;
 
+// Client capability acknowledgement. Sent only after the server offers CLFL.
+extern const char *const kMsgCClipboardFiles;
+
 /** @} */ // end of protocol_clipboard group
 
 /**

@@ -15,6 +15,9 @@ private Q_SLOTS:
   // Test are run in order top to bottom
   void initTestCase();
   void basicFunction();
+  void fileBundleRoundTrip();
+  void invalidFileBundles();
+  void fileBundleNegotiationFilter();
   void basicText();
   void longerText();
   void htmlText();

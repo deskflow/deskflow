@@ -23,9 +23,15 @@ public:
 
   void setClipboard(ClipboardID id, const IClipboard *clipboard) override;
   bool recvClipboard() override;
+  void setOptions(const OptionsList &options) override;
+
+protected:
+  bool parseMessage(const uint8_t *code) override;
 
 private:
   IEventQueue *m_events;
+  bool m_fileClipboardOffered = false;
+  bool m_fileClipboardEnabled = false;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;
 };

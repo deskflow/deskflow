@@ -81,6 +81,11 @@ deskflow::IStream *StreamFilter::getStream() const
   return m_stream;
 }
 
+bool StreamFilter::isPeerAuthenticated() const
+{
+  return m_stream->isPeerAuthenticated();
+}
+
 bool StreamFilter::adoptedStream() const
 {
   return m_adopted;

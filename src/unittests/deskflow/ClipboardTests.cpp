@@ -9,6 +9,9 @@
 #include "ClipboardTests.h"
 
 #include "deskflow/Clipboard.h"
+#include "deskflow/FileClipboard.h"
+
+#include <array>
 
 void ClipboardTests::initTestCase()
 {
@@ -32,6 +35,72 @@ void ClipboardTests::basicFunction()
 
   QVERIFY(clipboard.open(1));
   QCOMPARE(clipboard.getTime(), 0);
+}
+
+void ClipboardTests::fileBundleRoundTrip()
+{
+  using namespace deskflow::fileClipboard;
+  const std::string binary("\x01\x00\xff", 3);
+  const auto packed = encode({{u"\u6587\u6863.pdf", binary}, {u"empty.py", {}}, {u"report.xlsx", "sheet"}});
+  QVERIFY(!packed.empty());
+  const auto unpacked = decode(packed);
+  QVERIFY(unpacked.has_value());
+  QCOMPARE(unpacked->size(), size_t{3});
+  QVERIFY(unpacked->at(0).name == u"\u6587\u6863.pdf");
+  QCOMPARE(unpacked->at(0).contents, std::string_view(binary));
+  QVERIFY(unpacked->at(1).contents.empty());
+  QVERIFY(unpacked->at(2).name == u"report.xlsx");
+  QCOMPARE(unpacked->at(2).contents, std::string_view("sheet"));
+}
+
+void ClipboardTests::invalidFileBundles()
+{
+  using namespace deskflow::fileClipboard;
+  const std::array names{
+      u"..", u"../secret.pdf", u"dir\\report.pdf", u"C:report.pdf", u"report.pdf:stream", u"NUL.pdf",
+      u"LPT\u00b9.txt", u"CON .txt", u"trailing.", u"trailing "
+  };
+  for (const auto *name : names)
+    QVERIFY(encode({{name, "x"}}).empty());
+  QVERIFY(!isSafeName(std::u16string(1, char16_t(0xd800))));
+
+  const auto valid = encode({{u"x.pdf", "content"}});
+  QVERIFY(!valid.empty());
+  for (size_t size = 0; size < valid.size(); ++size)
+    QVERIFY(!decode(std::string_view(valid).substr(0, size)));
+  QVERIFY(!decode(valid + 'x'));
+
+  auto forgedLength = valid;
+  forgedLength[11] = '\xff';
+  QVERIFY(!decode(forgedLength));
+  auto forgedName = valid;
+  forgedName[12] = '/';
+  QVERIFY(!decode(forgedName));
+  QVERIFY(encode(std::vector<FileView>(kMaxFiles + 1, {u"x.pdf", {}})).empty());
+  QVERIFY(encode({{u"x.pdf", std::string(kMaxBundleBytes, 'x')}}).empty());
+}
+
+void ClipboardTests::fileBundleNegotiationFilter()
+{
+  using enum IClipboard::Format;
+  Clipboard sender;
+  QVERIFY(sender.open(0));
+  const auto files = deskflow::fileClipboard::encode({{u"x.pdf", "data"}});
+  sender.add(FileBundle, files);
+  sender.add(Text, "text");
+  sender.close();
+
+  Clipboard receiver;
+  receiver.unmarshall(sender.marshall(), 0, false);
+  QVERIFY(receiver.open(0));
+  QVERIFY(!receiver.has(FileBundle));
+  QCOMPARE(receiver.get(Text), std::string("text"));
+  receiver.close();
+
+  receiver.unmarshall(sender.marshall(), 0, true);
+  QVERIFY(receiver.open(0));
+  QCOMPARE(receiver.get(FileBundle), files);
+  receiver.close();
 }
 
 void ClipboardTests::basicText()

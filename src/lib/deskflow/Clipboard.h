@@ -29,7 +29,8 @@ public:
   Extract marshalled clipboard data and store it in this clipboard.
   Sets the clipboard time to \c time.
   */
-  void unmarshall(const std::string &data, Time time);
+  void unmarshall(const std::string &data, Time time, bool allowFiles = true);
+  void remove(Format format);
 
   //@}
   //! @name accessors

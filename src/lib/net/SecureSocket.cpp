@@ -276,6 +276,11 @@ int SecureSocket::secureWrite(const void *buffer, int size, int &wrote)
   return wrote;
 }
 
+bool SecureSocket::isPeerAuthenticated() const
+{
+  return m_securityLevel == SecurityLevel::PeerAuth && isSecureReady();
+}
+
 bool SecureSocket::isSecureReady() const
 {
   return m_secureReady;

@@ -102,6 +102,9 @@ public:
   */
   virtual uint32_t getSize() const = 0;
 
+  //! True for an established TLS stream with a verified peer certificate.
+  virtual bool isPeerAuthenticated() const { return false; }
+
   //@}
 };
 

@@ -50,6 +50,7 @@ public:
   void onInfoChanged();
   bool onGrabClipboard(ClipboardID);
   void onClipboardChanged(ClipboardID, const IClipboard *);
+  bool fileClipboardEnabled() const { return m_fileClipboardEnabled; }
 
   //@}
 
@@ -132,6 +133,7 @@ private:
 
   MessageParser m_parser = &ServerProxy::parseHandshakeMessage;
   IEventQueue *m_events = nullptr;
+  bool m_fileClipboardEnabled = false;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;
 };

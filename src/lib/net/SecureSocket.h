@@ -59,6 +59,7 @@ public:
     m_fatal = b;
   }
   bool isSecureReady() const;
+  bool isPeerAuthenticated() const override;
   void secureConnect();
   void secureAccept();
   int secureRead(void *buffer, int size, int &read);

@@ -318,21 +318,41 @@ void MSWindowsComputer::leave()
   m_isOnComputer = false;
 }
 
-bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
+bool MSWindowsComputer::setClipboard(ClipboardID id, const IClipboard *src)
 {
-  MSWindowsClipboard dst(m_window);
-  if (src != nullptr) {
-    // save clipboard data
-    return Clipboard::copy(&dst, src);
-  } else {
-    // assert clipboard ownership
-    if (!dst.open(0)) {
-      return false;
-    }
-    dst.empty();
-    dst.close();
+  // Windows has a single clipboard. The emulated primary selection must not
+  // replace a file list received on the real clipboard.
+  if (id == kClipboardSelection && GetClipboardOwner() == m_window && MSWindowsFileClipboard::isPublished())
     return true;
+
+  MSWindowsClipboard dst(m_window);
+  if (src == nullptr) {
+    if (!dst.open(0))
+      return false;
+    const auto emptied = dst.empty();
+    dst.close();
+    return emptied;
   }
+
+  using Format = IClipboard::Format;
+  std::string files;
+  if (id == kClipboardClipboard && Settings::value(Settings::Security::ClipboardFiles).toBool() && src->open(0)) {
+    if (src->has(Format::FileBundle))
+      files = src->get(Format::FileBundle);
+    src->close();
+  }
+  if (!Clipboard::copy(&dst, src))
+    return false;
+  if (files.empty())
+    return true;
+
+  if (!dst.open(0))
+    return false;
+  const bool published = GetClipboardOwner() == m_window && m_fileClipboard.publish(files);
+  dst.close();
+  if (!published)
+    LOG_WARN("could not publish the transferred file clipboard selection");
+  return published;
 }
 
 void MSWindowsComputer::checkClipboards()
@@ -418,10 +438,33 @@ void *MSWindowsComputer::getEventTarget() const
   return const_cast<MSWindowsComputer *>(this);
 }
 
-bool MSWindowsComputer::getClipboard(ClipboardID, IClipboard *dst) const
+bool MSWindowsComputer::getClipboard(ClipboardID id, IClipboard *dst) const
 {
   MSWindowsClipboard src(m_window);
-  Clipboard::copy(dst, &src);
+  if (!Clipboard::copy(dst, &src))
+    return false;
+  if (id != kClipboardClipboard || !Settings::value(Settings::Security::ClipboardFiles).toBool() || !src.open(0))
+    return true;
+
+  const auto paths =
+      MSWindowsClipboard::isOwnedByDeskflow() ? std::vector<std::wstring>{} : MSWindowsFileClipboard::paths();
+  const auto sequence = GetClipboardSequenceNumber();
+  src.close();
+  if (paths.empty())
+    return true;
+
+  auto bundle = MSWindowsFileClipboard::read(paths);
+  if (bundle.empty()) {
+    LOG_WARN("could not read the file clipboard selection, or it exceeds the file clipboard limits");
+    return true;
+  }
+
+  // File I/O happens after releasing the clipboard lock. A newer clipboard
+  // update takes precedence if the user copies something during that read.
+  if (GetClipboardSequenceNumber() == sequence && dst->open(dst->getTime())) {
+    dst->add(IClipboard::Format::FileBundle, bundle);
+    dst->close();
+  }
   return true;
 }
 
@@ -1349,8 +1392,10 @@ void MSWindowsComputer::onClipboardChange()
   // now notify client that somebody changed the clipboard (unless
   // we're the owner).
   if (!MSWindowsClipboard::isOwnedByDeskflow()) {
-    if (m_ownClipboard) {
-      LOG_DEBUG("clipboard changed: lost ownership");
+    const bool fileSelection = Settings::value(Settings::Security::ClipboardFiles).toBool() &&
+                               IsClipboardFormatAvailable(CF_HDROP);
+    if (m_ownClipboard || fileSelection) {
+      LOG_DEBUG("clipboard changed: external update");
       m_ownClipboard = false;
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
       sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardSelection);

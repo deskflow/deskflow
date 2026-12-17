@@ -108,9 +108,17 @@ std::string Clipboard::get(Format format) const
   return m_data[static_cast<int>(format)];
 }
 
-void Clipboard::unmarshall(const std::string &data, Time time)
+void Clipboard::unmarshall(const std::string &data, Time time, bool allowFiles)
 {
-  IClipboard::unmarshall(this, data, time);
+  IClipboard::unmarshall(this, data, time, allowFiles);
+}
+
+void Clipboard::remove(Format format)
+{
+  std::scoped_lock lock{m_mutex};
+  const auto index = static_cast<int>(format);
+  m_added[index] = false;
+  m_data[index] = std::string{};
 }
 
 std::string Clipboard::marshall() const

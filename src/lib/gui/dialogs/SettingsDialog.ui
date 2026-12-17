@@ -713,6 +713,16 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="cbClipboardFiles">
+            <property name="text">
+             <string>Share clipboard files</string>
+            </property>
+            <property name="toolTip">
+             <string>Enable on both Windows computers. The server must require client certificates.</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <spacer name="verticalSpacer_2">
             <property name="orientation">
              <enum>Qt::Orientation::Vertical</enum>

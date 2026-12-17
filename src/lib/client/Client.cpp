@@ -388,6 +388,8 @@ void Client::sendClipboard(ClipboardID id)
     clipboard.close();
   }
   m_computer->getClipboard(id, &clipboard);
+  if (!m_server->fileClipboardEnabled())
+    clipboard.remove(IClipboard::Format::FileBundle);
 
   // check time
   if (m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {

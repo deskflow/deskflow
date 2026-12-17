@@ -51,6 +51,7 @@ public:
     Text,        //!< Text format, UTF-8, newline is LF
     HTML,        //!< HTML format, HTML fragment, UTF-8, newline is LF
     Bitmap,      //!< Bitmap format, BMP 24/32bpp, BI_RGB
+    FileBundle,  //!< Windows file clipboard selection
     TotalFormats //!< The number of clipboard formats supported
   };
 
@@ -131,7 +132,7 @@ public:
   Extract marshalled clipboard data and store it in \p clipboard.
   Sets the clipboard time to \c time.
   */
-  static void unmarshall(IClipboard *clipboard, const std::string_view &data, Time time);
+  static void unmarshall(IClipboard *clipboard, const std::string_view &data, Time time, bool allowFiles = true);
 
   //! Copy clipboard
   /*!

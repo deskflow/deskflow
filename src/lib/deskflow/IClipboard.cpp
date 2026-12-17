@@ -8,6 +8,7 @@
 #include "deskflow/IClipboard.h"
 
 #include "base/Log.h"
+#include "deskflow/FileClipboard.h"
 
 #include <assert.h>
 #include <vector>
@@ -16,7 +17,7 @@
 // IClipboard
 //
 
-void IClipboard::unmarshall(IClipboard *clipboard, const std::string_view &data, Time time)
+void IClipboard::unmarshall(IClipboard *clipboard, const std::string_view &data, Time time, bool allowFiles)
 {
   assert(clipboard != nullptr);
 
@@ -44,7 +45,7 @@ void IClipboard::unmarshall(IClipboard *clipboard, const std::string_view &data,
         break;
       }
       // get the format id
-      auto format = static_cast<IClipboard::Format>(readUInt32(index));
+      const uint32_t format = readUInt32(index);
       index += 4;
 
       // get the size of the format data
@@ -60,8 +61,10 @@ void IClipboard::unmarshall(IClipboard *clipboard, const std::string_view &data,
       // save the data if it's a known format.  if either the client
       // or server supports more clipboard formats than the other
       // then one of them will get a format >= TotalFormats here.
-      if (format < IClipboard::Format::TotalFormats) {
-        clipboard->add(format, std::string(index, size));
+      if (format < static_cast<uint32_t>(Format::TotalFormats)) {
+        const auto knownFormat = static_cast<Format>(format);
+        if (knownFormat != Format::FileBundle || (allowFiles && size <= deskflow::fileClipboard::kMaxBundleBytes))
+          clipboard->add(knownFormat, std::string(index, size));
       }
       index += size;
     }
