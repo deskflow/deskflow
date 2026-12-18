@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2011 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -16,7 +17,7 @@
 #define DESKFLOW_MSG_KEY WM_APP + 0x0012          // vk code; key data
 #define DESKFLOW_MSG_MOUSE_BUTTON WM_APP + 0x0013 // button msg; <unused>
 #define DESKFLOW_MSG_MOUSE_WHEEL WM_APP + 0x0014  // delta; <unused>
-#define DESKFLOW_MSG_MOUSE_MOVE WM_APP + 0x0015   // x; y
+#define DESKFLOW_MSG_MOUSE_MOVE WM_APP + 0x0015   // x and optional hook timestamp; y
 #define DESKFLOW_MSG_POST_WARP WM_APP + 0x0016    // <unused>; <unused>
 #define DESKFLOW_MSG_PRE_WARP WM_APP + 0x0017     // x; y
 #define DESKFLOW_MSG_SCREEN_SAVER WM_APP + 0x0018 // activated; <unused>
@@ -27,6 +28,12 @@
 
 #define DESKFLOW_HOOK_FAKE_INPUT_VIRTUAL_KEY VK_CANCEL
 #define DESKFLOW_HOOK_FAKE_INPUT_SCANCODE 0
+
+// Only a 64-bit wParam has room above the 32-bit X coordinate to carry the hook timestamp in the same message.
+inline constexpr uintptr_t encodeMSWindowsMouseMoveX(int32_t x, uint32_t tick)
+{
+  return static_cast<uintptr_t>((static_cast<uint64_t>(tick) << 32) | static_cast<uint32_t>(x));
+}
 
 enum EHookResult
 {
