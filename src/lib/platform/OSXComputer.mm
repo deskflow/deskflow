@@ -75,6 +75,14 @@ static inline bool needsEventNumber()
   return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
 }
 
+static CGPoint liveCursorPosition()
+{
+  CGEventRef event = CGEventCreate(nullptr);
+  const CGPoint position = CGEventGetLocation(event);
+  CFRelease(event);
+  return position;
+}
+
 // must be called on the main thread
 static void setBlankCursor()
 {
@@ -933,9 +941,7 @@ void OSXComputer::leave()
       LOG_DEBUG("closing app switcher");
     }
 
-    CGEventRef exitEvent = CGEventCreate(nullptr);
-    const CGPoint exit = CGEventGetLocation(exitEvent);
-    CFRelease(exitEvent);
+    const CGPoint exit = liveCursorPosition();
 
     setBlankCursorNow();
 
@@ -949,9 +955,7 @@ void OSXComputer::leave()
     CGEventPost(kCGSessionEventTap, parkMove);
     CFRelease(parkMove);
 
-    // the next event's raw delta includes the warp distance, which would bounce back onto this computer
-    m_warpDelta = CGPointMake(m_parkedCursor.x - exit.x, m_parkedCursor.y - exit.y);
-    m_warpPendingEvents = WarpPendingEventLimit;
+    expectWarpFrom(exit);
     LOG_DEBUG(
         "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, m_parkedCursor.x,
         m_parkedCursor.y, m_warpDelta.x, m_warpDelta.y
@@ -1178,15 +1182,10 @@ bool OSXComputer::onMouseMove(CGEventRef event)
     LOG_VERBOSE("mouse delta %+d,%+d", dx, dy);
 
     // the capture can be undone by a foreground app, so pin the cursor if it drifts
-    CGEventRef liveEvent = CGEventCreate(nullptr);
-    const CGPoint live = CGEventGetLocation(liveEvent);
-    CFRelease(liveEvent);
+    const CGPoint live = liveCursorPosition();
     if (live.x != m_parkedCursor.x || live.y != m_parkedCursor.y) {
       LOG_DEBUG("cursor drifted while away, pinning: %+f,%+f", live.x, live.y);
-      CGWarpMouseCursorPosition(m_parkedCursor);
-      CGAssociateMouseAndMouseCursorPosition(false);
-      m_warpDelta = CGPointMake(m_parkedCursor.x - live.x, m_parkedCursor.y - live.y);
-      m_warpPendingEvents = WarpPendingEventLimit;
+      pinCursorAtPark(live);
     }
 
     // the dock refuses the hide in leave(), and keeps refusing for a while after a slow approach. later, the lock
@@ -1723,6 +1722,22 @@ void OSXComputer::handleConfirmSleep(const Event &event)
       LOG_DEBUG("system will sleep");
       IOAllowPowerChange(m_pmRootPort, messageArg);
     }
+  }
+}
+
+// one of the next few raw deltas includes the warp distance, which would bounce back onto this computer
+void OSXComputer::expectWarpFrom(CGPoint from)
+{
+  m_warpDelta = CGPointMake(m_parkedCursor.x - from.x, m_parkedCursor.y - from.y);
+  m_warpPendingEvents = WarpPendingEventLimit;
+}
+
+void OSXComputer::pinCursorAtPark(CGPoint from)
+{
+  CGWarpMouseCursorPosition(m_parkedCursor);
+  CGAssociateMouseAndMouseCursorPosition(false);
+  if (from.x != m_parkedCursor.x || from.y != m_parkedCursor.y) {
+    expectWarpFrom(from);
   }
 }
 

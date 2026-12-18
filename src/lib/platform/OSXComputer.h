@@ -162,6 +162,11 @@ private:
 
   void handleConfirmSleep(const Event &event);
 
+  //! Makes the next mouse deltas discount a warp from \p from to the park point
+  void expectWarpFrom(CGPoint from);
+  //! Warps the cursor back to the park point and freezes it there, after it moved to \p from
+  void pinCursorAtPark(CGPoint from);
+
   bool checkAXPermissions();
 
   // global hotkey operating mode
