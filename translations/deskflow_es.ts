@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation>Borrar historial de servidores</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Gestionado por su organización</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -1097,6 +1101,10 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <translation type="unfinished">Busque un archivo de configuración</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Gestionado por su organización</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation type="unfinished">Activar el bloqueo del ordenador al iniciar</translation>
     </message>
@@ -1206,6 +1214,10 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     <message>
         <source>Verbose debug output</source>
         <translation type="unfinished">Salida de depuración detallada</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">Gestionado por su organización</translation>
     </message>
     <message>
         <source>TLS Certificate Regenerated</source>

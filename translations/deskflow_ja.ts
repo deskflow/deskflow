@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation type="unfinished">サーバー履歴を消去</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -1099,6 +1103,10 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>設定ファイルを選択</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation>起動時にコンピューター間移動のロックを有効にする</translation>
     </message>
@@ -1232,6 +1240,10 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Verbose debug output</source>
         <translation>詳細なデバッグ出力</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
     </message>
     <message>
         <source>Automatic</source>
