@@ -66,6 +66,9 @@ static const double kCarbonLoopWaitTimeout = 10.0;
 static NSMutableArray<NSWindow *> *s_cursorShields = nil;
 static NSCursor *s_blankCursor = nil;
 
+// set where we leave and enter, since a quick return can overtake a check of it on another thread
+static std::atomic<bool> s_away = false;
+
 // Synthetic mouse button and drag events require event numbers on macOS 27 and later.
 static inline bool needsEventNumber()
 {
@@ -93,6 +96,14 @@ static void setBlankCursorNow()
       setBlankCursor();
     });
   }
+}
+
+// from the event tap thread, which mustn't wait on the main thread
+static void setBlankCursorLater()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    setBlankCursor();
+  });
 }
 
 static void removeCursorShields()
@@ -874,6 +885,7 @@ void OSXComputer::disable()
 void OSXComputer::enter()
 {
   m_isOnComputer = true;
+  s_away = false;
   showCursor();
 
   if (m_isPrimary) {
@@ -962,6 +974,7 @@ void OSXComputer::leave()
 
   // now off computer
   m_isOnComputer = false;
+  s_away = true;
 }
 
 bool OSXComputer::setClipboard(ClipboardID, const IClipboard *src)
@@ -1176,12 +1189,24 @@ bool OSXComputer::onMouseMove(CGEventRef event)
       m_warpPendingEvents = WarpPendingEventLimit;
     }
 
-    // the dock refuses the hide in leave(), and keeps refusing for a while after a slow approach
+    // the dock refuses the hide in leave(), and keeps refusing for a while after a slow approach. later, the lock
+    // screen shows the cursor, and so does crossing onto another display, while the reported position stays parked
+    if (m_rehideAttempts == 0 && CGCursorIsVisible()) {
+      LOG_DEBUG("cursor shown while away, hiding it again");
+      m_rehideAttempts = 1;
+      setBlankCursorLater();
+    }
     if (m_rehideAttempts > 0) {
       CGDisplayShowCursor(m_displayID);
       CGDisplayHideCursor(m_displayID);
-      if (!CGCursorIsVisible()) {
-        LOG_DEBUG("re-hid cursor after parking, attempts: %d", m_rehideAttempts);
+      // a return can come between the check above and the hide, and the one show in enter() may already be spent. an
+      // extra show does nothing once the cursor is visible, but an extra hide would keep it hidden after the return
+      if (!s_away) {
+        CGDisplayShowCursor(m_displayID);
+        LOG_DEBUG("returned while hiding the cursor again, showed it");
+        m_rehideAttempts = 0;
+      } else if (!CGCursorIsVisible()) {
+        LOG_DEBUG("re-hid cursor while away, attempts: %d", m_rehideAttempts);
         m_rehideAttempts = 0;
       } else {
         m_rehideAttempts++;
