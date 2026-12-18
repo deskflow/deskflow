@@ -898,6 +898,19 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished">%1 ya se está ejecutando</translation>
     </message>
     <message>
+        <source>%1 needs permission to capture and control the keyboard and mouse. macOS treats this as being able to access everything, but %1 only uses it for keyboard and mouse input.
+
+In the settings, add %1 and click &quot;Override System Protections&quot;, then open %1 again.</source>
+        <extracomment>Use the name that macOS System Settings shows in your language for the quoted button</extracomment>
+        <translation>%1 necesita permiso para capturar y controlar el teclado y el ratón. macOS considera que esto equivale a poder acceder a todo, pero %1 solo lo usa para la entrada del teclado y el ratón.
+
+En los ajustes, añade %1 y haz clic en &quot;Anular protecciones del sistema&quot;; después, vuelve a abrir %1.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Abrir ajustes</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>
