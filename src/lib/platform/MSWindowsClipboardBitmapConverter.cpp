@@ -49,6 +49,75 @@ bool normaliseMalformedMacDib(const std::string &data, std::string &normalisedDa
   LOG_INFO("normalised malformed macOS clipboard image to BI_RGB");
   return true;
 }
+
+bool normaliseV5MacDib(const std::string &data, std::string &normalisedData)
+{
+  if (data.size() < sizeof(BITMAPINFOHEADER)) {
+    return false;
+  }
+
+  const auto *bytes = reinterpret_cast<const quint8 *>(data.data());
+  const auto headerSize = qFromLittleEndian<quint32>(bytes);
+  if (headerSize <= sizeof(BITMAPINFOHEADER) || headerSize > data.size()) {
+    return false;
+  }
+
+  BITMAPINFOHEADER header{};
+  memcpy(&header, bytes, sizeof(header));
+  if (header.biWidth <= 0 || header.biHeight == 0 || header.biPlanes != 1 || header.biBitCount != 32 ||
+      (header.biCompression != BI_RGB && header.biCompression != BI_BITFIELDS)) {
+    return false;
+  }
+
+  if (header.biCompression == BI_BITFIELDS) {
+    // V4/V5 headers carry the colour masks inside the header.
+    if (headerSize < 56) {
+      return false;
+    }
+    const auto redMask = qFromLittleEndian<quint32>(bytes + 40);
+    const auto greenMask = qFromLittleEndian<quint32>(bytes + 44);
+    const auto blueMask = qFromLittleEndian<quint32>(bytes + 48);
+    const auto alphaMask = qFromLittleEndian<quint32>(bytes + 52);
+    if (redMask != 0x00FF0000u || greenMask != 0x0000FF00u || blueMask != 0x000000FFu || alphaMask != 0xFF000000u) {
+      return false;
+    }
+  }
+
+  const auto width = static_cast<size_t>(header.biWidth);
+  const auto heightAbs = static_cast<size_t>(std::abs(static_cast<int64_t>(header.biHeight)));
+  if (heightAbs == 0 || width > std::numeric_limits<size_t>::max() / 4 / heightAbs) {
+    return false;
+  }
+  const auto rowSize = width * 4;
+  if (rowSize > std::numeric_limits<size_t>::max() / heightAbs) {
+    return false;
+  }
+  const auto pixelSize = rowSize * heightAbs;
+  if (pixelSize > std::numeric_limits<uint32_t>::max() || headerSize > std::numeric_limits<size_t>::max() - pixelSize ||
+      data.size() < headerSize + pixelSize) {
+    return false;
+  }
+
+  const bool topDown = header.biHeight < 0;
+  header.biSize = sizeof(BITMAPINFOHEADER);
+  header.biHeight = static_cast<LONG>(heightAbs);
+  header.biSizeImage = static_cast<DWORD>(pixelSize);
+  header.biCompression = BI_RGB;
+
+  normalisedData.assign(reinterpret_cast<const char *>(&header), sizeof(header));
+  const auto *pixels = bytes + headerSize;
+  if (topDown) {
+    // V5 screenshots are top-down; Windows expects bottom-up rows.
+    for (size_t y = heightAbs; y-- > 0;) {
+      normalisedData.append(reinterpret_cast<const char *>(pixels + y * rowSize), rowSize);
+    }
+  } else {
+    normalisedData.append(reinterpret_cast<const char *>(pixels), pixelSize);
+  }
+
+  LOG_INFO("normalised macOS V5 clipboard image (%zux%zu) to BI_RGB", width, heightAbs);
+  return true;
+}
 } // namespace
 
 //
@@ -70,7 +139,7 @@ MSWindowsClipboardBitmapConverter::fromIClipboard(const std::string &data) const
 {
   std::string normalisedData;
   const auto *clipboardData = &data;
-  if (normaliseMalformedMacDib(data, normalisedData)) {
+  if (normaliseMalformedMacDib(data, normalisedData) || normaliseV5MacDib(data, normalisedData)) {
     clipboardData = &normalisedData;
   }
 
