@@ -67,6 +67,7 @@ static const double kCarbonLoopWaitTimeout = 10.0;
 // only use these on the main thread: macOS requires that for windows and cursors, and there's no lock
 static NSMutableArray<NSWindow *> *s_cursorShields = nil;
 static NSCursor *s_blankCursor = nil;
+static NSWindow *s_parkGuard = nil;
 
 // set where we leave and enter, since a quick return can overtake a check of it on another thread
 static std::atomic<bool> s_away = false;
@@ -202,6 +203,36 @@ static bool isDockOnRight()
 static CGPoint parkPointOffScreenEdge(CGPoint fallback)
 {
   return OSXComputer::parkPointOnEdge(activeDisplayBounds(), isDockOnRight(), fallback);
+}
+
+// takes the mouse at the park point, so the app there isn't told that the cursor arrived. the shields are ordered in
+// too late to stop that. costs a 1x2 point dead spot on the edge while on this computer
+static void placeParkGuard(CGPoint park)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    // cocoa's y is up from the bottom of the primary display
+    const CGFloat primaryHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
+    const NSRect frame = NSMakeRect(park.x, primaryHeight - (park.y + 1), 1, 2);
+    if (s_parkGuard != nil && NSEqualRects(s_parkGuard.frame, frame)) {
+      return;
+    }
+    if (s_parkGuard == nil) {
+      s_parkGuard = newMouseBlockingWindow(frame);
+    } else {
+      [s_parkGuard setFrame:frame display:NO];
+      [s_parkGuard orderFrontRegardless];
+    }
+    LOG_DEBUG("park guard at: %.0f,%.0f", park.x, park.y);
+  });
+}
+
+static void removeParkGuard()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [s_parkGuard orderOut:nil];
+    [s_parkGuard release];
+    s_parkGuard = nil;
+  });
 }
 
 static void hideCursorShields()
@@ -861,6 +892,10 @@ void OSXComputer::hideCursor()
 
 void OSXComputer::enable()
 {
+  if (m_isPrimary) {
+    placeParkGuard(parkPoint());
+  }
+
   // watch the clipboard
   m_clipboardTimer = m_events->newTimer(1.0, nullptr);
   m_events->addHandler(EventTypes::Timer, m_clipboardTimer, [this](const auto &) { checkClipboards(); });
@@ -920,6 +955,7 @@ void OSXComputer::enable()
 
 void OSXComputer::disable()
 {
+  removeParkGuard();
   hideCursorShields();
   showCursor();
 
@@ -1034,6 +1070,7 @@ void OSXComputer::leave()
   CGWarpMouseCursorPosition(park);
 
   // a warp sends no event, and the dock only lets go of the cursor (and unmagnifies) when it sees one leave it.
+  // the park guard takes this move, so no app under the park point sees hover.
   // posted below our hid tap, so onMouseMove never sees it
   CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, park, kCGMouseButtonLeft);
   CGEventPost(kCGSessionEventTap, parkMove);
@@ -1045,6 +1082,7 @@ void OSXComputer::leave()
   );
 
   showCursorShields();
+  placeParkGuard(park); // in case the dock moved since, for the next leave
   m_rehideAttempts = 1;
 }
 
@@ -1379,6 +1417,9 @@ void OSXComputer::displayReconfigurationCallback(
     LOG_VERBOSE("event: computer changed shape; refreshing dimensions");
     if (!computer->updateComputerShape(displayID, flags)) {
       LOG_ERR("failed to update computer shape during display reconfiguration");
+    }
+    if (computer->m_isPrimary) {
+      placeParkGuard(computer->parkPoint());
     }
   }
 }
