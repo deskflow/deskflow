@@ -11,6 +11,13 @@ if (WIN32)
   )
 elseif(APPLE)
   create_test(
+    NAME OSXLocalInputTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXLocalInputTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
     NAME OSXClipboardTests
     DEPENDS platform
     LIBS base arch
