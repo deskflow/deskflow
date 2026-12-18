@@ -990,60 +990,57 @@ bool OSXComputer::canLeave()
 
 void OSXComputer::leave()
 {
-  if (m_isPrimary) {
-    // the client gets the Command release, so an open app switcher would stay up and keep the cursor visible. it
-    // can't be open without Command held, which also covers a release the tap missed. cancelled below our hid tap, so
-    // the client doesn't get the escape
-    const bool commandHeld =
-        (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & kCGEventFlagMaskCommand) != 0;
-    if (m_appSwitcherOpen.exchange(false) && commandHeld) {
-      for (const bool down : {true, false}) {
-        CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
-        CGEventSetFlags(escape, kCGEventFlagMaskCommand);
-        CGEventPost(kCGSessionEventTap, escape);
-        CFRelease(escape);
-      }
-      LOG_DEBUG("closing app switcher");
+  if (!m_isPrimary) {
+    hideCursor();
+    m_isOnComputer = false;
+    return;
+  }
+
+  const CGPoint park = updateParkedCursor();
+
+  // the client gets the Command release, so an open app switcher would stay up and keep the cursor visible. it can't
+  // be open without Command held, which also covers a release the tap missed. cancelled below our hid tap, so the
+  // client doesn't get the escape
+  const bool commandHeld = (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & kCGEventFlagMaskCommand) != 0;
+  if (m_appSwitcherOpen.exchange(false) && commandHeld) {
+    for (const bool down : {true, false}) {
+      CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
+      CGEventSetFlags(escape, kCGEventFlagMaskCommand);
+      CGEventPost(kCGSessionEventTap, escape);
+      CFRelease(escape);
     }
-
-    const CGPoint exit = liveCursorPosition();
-
-    setBlankCursorNow();
-
-    // move off the dock before the shield covers it, or the dock stays magnified
-    const CGPoint park = updateParkedCursor();
-    CGWarpMouseCursorPosition(park);
-
-    // a warp sends no event, and the dock only lets go of the cursor (and unmagnifies) when it sees one leave it.
-    // posted below our hid tap, so onMouseMove never sees it
-    CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, park, kCGMouseButtonLeft);
-    CGEventPost(kCGSessionEventTap, parkMove);
-    CFRelease(parkMove);
-
-    expectWarpFrom(exit);
-    LOG_DEBUG(
-        "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, park.x, park.y,
-        park.x - exit.x, park.y - exit.y
-    );
-
-    showCursorShields();
-    m_rehideAttempts = 1;
+    LOG_DEBUG("closing app switcher");
   }
 
+  const CGPoint exit = liveCursorPosition();
+
+  setBlankCursorNow();
+  expectWarpFrom(exit);
+
+  // away before the warp, so no event reaches an app at the park point: from here the tap sends them all to the
+  // client. hideCursor() re-couples, so it goes first
   hideCursor();
-
-  if (m_isPrimary) {
-    avoidHesitatingCursor();
-
-    // capture the mouse: freeze the cursor so no local app sees motion while on
-    // a client (onMouseMove reads raw deltas instead). must follow hideCursor(),
-    // which re-associates. re-coupled in enter()/disable().
-    CGAssociateMouseAndMouseCursorPosition(false);
-  }
-
-  // now off computer
+  avoidHesitatingCursor();
+  CGAssociateMouseAndMouseCursorPosition(false);
   m_isOnComputer = false;
   s_away = true;
+
+  // move off the dock before the shield covers it, or the dock stays magnified
+  CGWarpMouseCursorPosition(park);
+
+  // a warp sends no event, and the dock only lets go of the cursor (and unmagnifies) when it sees one leave it.
+  // posted below our hid tap, so onMouseMove never sees it
+  CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, park, kCGMouseButtonLeft);
+  CGEventPost(kCGSessionEventTap, parkMove);
+  CFRelease(parkMove);
+
+  LOG_DEBUG(
+      "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, park.x, park.y,
+      park.x - exit.x, park.y - exit.y
+  );
+
+  showCursorShields();
+  m_rehideAttempts = 1;
 }
 
 bool OSXComputer::setClipboard(ClipboardID, const IClipboard *src)
