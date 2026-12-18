@@ -116,6 +116,10 @@ public:
   //! first
   static bool rehideCursorWith(const CursorHideDeps &deps);
 
+  //! The middle of the rightmost right edge, or of the lowest bottom edge if the Dock is on the right. \p fallback
+  //! if there are no displays
+  static CGPoint parkPointOnEdge(const std::vector<CGRect> &displays, bool dockOnRight, CGPoint fallback);
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &e) override;
@@ -181,6 +185,8 @@ private:
   void recaptureCursor();
   //! Stops recapturing on screen lock and display wake
   void removeRecaptureObservers();
+  //! Where the cursor waits while away: mid-edge of the outermost display, on an edge without the Dock
+  CGPoint parkPoint() const;
   //! Chooses the park point again and returns it
   CGPoint updateParkedCursor();
   //! The park point in use. Safe to call from any thread

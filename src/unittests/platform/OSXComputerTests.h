@@ -19,6 +19,12 @@ private Q_SLOTS:
   void rehideCursorWith_returnedBefore_leavesCursorShown();
   void rehideCursorWith_returnedBetweenShowAndHide_leavesCursorShown();
   void rehideCursorWith_hideRefused_reportsVisible();
+  void parkPointOnEdge_oneDisplay_middleOfRightEdge();
+  void parkPointOnEdge_externalOnRight_externalRightEdge();
+  void parkPointOnEdge_externalOnLeft_mainRightEdge();
+  void parkPointOnEdge_dockOnRight_middleOfBottomEdge();
+  void parkPointOnEdge_dockOnRightExternalBelow_externalBottomEdge();
+  void parkPointOnEdge_noDisplays_fallback();
 
 private:
   Log m_log;

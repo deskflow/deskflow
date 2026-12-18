@@ -8,6 +8,8 @@
 
 #include "platform/OSXComputer.h"
 
+#include <QPointF>
+
 #include <algorithm>
 
 namespace {
@@ -41,6 +43,13 @@ struct FakeCursor
     };
   }
 };
+
+const CGRect builtIn = CGRectMake(0, 0, 1728, 1117);
+
+QPointF toQPointF(CGPoint point)
+{
+  return {point.x, point.y};
+}
 
 } // namespace
 
@@ -130,6 +139,60 @@ void OSXComputerTests::rehideCursorWith_hideRefused_reportsVisible()
   const bool hidden = OSXComputer::rehideCursorWith(cursor.deps());
 
   QVERIFY(!hidden);
+}
+
+void OSXComputerTests::parkPointOnEdge_oneDisplay_middleOfRightEdge()
+{
+  const std::vector<CGRect> displays = {builtIn};
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, false, CGPointZero);
+
+  QCOMPARE(toQPointF(park), QPointF(1727, 558));
+}
+
+void OSXComputerTests::parkPointOnEdge_externalOnRight_externalRightEdge()
+{
+  const std::vector<CGRect> displays = {builtIn, CGRectMake(1728, -83, 1920, 1200)};
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, false, CGPointZero);
+
+  QCOMPARE(toQPointF(park), QPointF(3647, 517));
+}
+
+void OSXComputerTests::parkPointOnEdge_externalOnLeft_mainRightEdge()
+{
+  const std::vector<CGRect> displays = {builtIn, CGRectMake(-1920, 0, 1920, 1200)};
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, false, CGPointZero);
+
+  QCOMPARE(toQPointF(park), QPointF(1727, 558));
+}
+
+void OSXComputerTests::parkPointOnEdge_dockOnRight_middleOfBottomEdge()
+{
+  const std::vector<CGRect> displays = {builtIn};
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, true, CGPointZero);
+
+  QCOMPARE(toQPointF(park), QPointF(864, 1116));
+}
+
+void OSXComputerTests::parkPointOnEdge_dockOnRightExternalBelow_externalBottomEdge()
+{
+  const std::vector<CGRect> displays = {builtIn, CGRectMake(0, 1117, 1920, 1200)};
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, true, CGPointZero);
+
+  QCOMPARE(toQPointF(park), QPointF(960, 2316));
+}
+
+void OSXComputerTests::parkPointOnEdge_noDisplays_fallback()
+{
+  const std::vector<CGRect> displays;
+
+  const CGPoint park = OSXComputer::parkPointOnEdge(displays, false, CGPointMake(5, 6));
+
+  QCOMPARE(toQPointF(park), QPointF(5, 6));
 }
 
 QTEST_MAIN(OSXComputerTests)

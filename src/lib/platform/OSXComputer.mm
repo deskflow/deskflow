@@ -37,10 +37,12 @@
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
+#include <algorithm>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
 #include <math.h>
+#include <vector>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -93,6 +95,21 @@ static bool rehideCursor(CGDirectDisplayID display)
   );
 }
 
+static std::vector<CGRect> activeDisplayBounds()
+{
+  uint32_t count = 0;
+  CGDirectDisplayID displays[16];
+  if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess) {
+    return {};
+  }
+  std::vector<CGRect> bounds;
+  bounds.reserve(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    bounds.push_back(CGDisplayBounds(displays[i]));
+  }
+  return bounds;
+}
+
 // must be called on the main thread
 static void setBlankCursor()
 {
@@ -104,7 +121,7 @@ static void setBlankCursor()
   [s_blankCursor set];
 }
 
-// before the park warp, so the cursor is already blank when it lands at the center
+// before the park warp, so the cursor is already blank when it lands at the park point
 static void setBlankCursorNow()
 {
   if (NSThread.isMainThread) {
@@ -164,6 +181,22 @@ static void showCursorShields()
     setBlankCursor();
     LOG_DEBUG("cursor shield shown on displays: %lu", (unsigned long)s_cursorShields.count);
   });
+}
+
+static bool isDockOnRight()
+{
+  CFPropertyListRef orientation = CFPreferencesCopyAppValue(CFSTR("orientation"), CFSTR("com.apple.dock"));
+  if (orientation == nullptr) {
+    return false;
+  }
+  const bool onRight = CFEqual(orientation, CFSTR("right"));
+  CFRelease(orientation);
+  return onRight;
+}
+
+static CGPoint parkPointOffScreenEdge(CGPoint fallback)
+{
+  return OSXComputer::parkPointOnEdge(activeDisplayBounds(), isDockOnRight(), fallback);
 }
 
 static void hideCursorShields()
@@ -1103,6 +1136,25 @@ bool OSXComputer::rehideCursorWith(const CursorHideDeps &deps)
   return !deps.isVisible();
 }
 
+// if anything shows the cursor here, as the lock screen does, only the tip of the arrow is on screen. mid-edge is clear
+// of hot corners and the menu bar
+CGPoint OSXComputer::parkPointOnEdge(const std::vector<CGRect> &displays, bool dockOnRight, CGPoint fallback)
+{
+  if (displays.empty()) {
+    return fallback;
+  }
+
+  // no display can be beyond the edge chosen, so the cursor can't cross onto one
+  const CGRect edgeDisplay = *std::ranges::max_element(displays, {}, [&](const CGRect &bounds) {
+    return dockOnRight ? CGRectGetMaxY(bounds) : CGRectGetMaxX(bounds);
+  });
+
+  if (dockOnRight) {
+    return CGPointMake(floor(CGRectGetMidX(edgeDisplay)), CGRectGetMaxY(edgeDisplay) - 1);
+  }
+  return CGPointMake(CGRectGetMaxX(edgeDisplay) - 1, floor(CGRectGetMidY(edgeDisplay)));
+}
+
 bool OSXComputer::isPrimary() const
 {
   return m_isPrimary;
@@ -1781,9 +1833,14 @@ void OSXComputer::removeRecaptureObservers()
   remove(NSDistributedNotificationCenter.defaultCenter, m_screenLockedObserver);
 }
 
+CGPoint OSXComputer::parkPoint() const
+{
+  return parkPointOffScreenEdge(CGPointMake(m_xCenter, m_yCenter));
+}
+
 CGPoint OSXComputer::updateParkedCursor()
 {
-  const CGPoint park = CGPointMake(m_xCenter, m_yCenter);
+  const CGPoint park = parkPoint();
   std::scoped_lock lock(m_parkMutex);
   m_parkedCursor = park;
   return park;
