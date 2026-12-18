@@ -898,6 +898,11 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished">%1 ya se está ejecutando</translation>
     </message>
     <message>
+        <source>%1 needs permission to control this computer. Allow it in System Settings &gt; Privacy &amp; Security &gt; Accessibility, or under System &amp; App Protection Override on macOS 27.3 and later, then open %1 again.</source>
+        <extracomment>Use the setting names that macOS System Settings shows in your language</extracomment>
+        <translation>%1 necesita permiso para controlar este ordenador. Permítelo en Ajustes del Sistema &gt; Privacidad y seguridad &gt; Accesibilidad, o en Anulación de las protecciones del sistema y las apps en macOS 27.3 y posteriores, y luego vuelve a abrir %1.</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>

@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2024 Chris Rizzitello <sithord48@gmail.com>
  * SPDX-FileCopyrightText: (C) 2012 - 2024 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2008 Volker Lanz <vl@fidra.de>
@@ -26,6 +27,8 @@
 
 #if defined(Q_OS_MACOS)
 #include <Carbon/Carbon.h>
+#include <QDesktopServices>
+#include <QUrl>
 #include <cstdlib>
 #endif
 
@@ -37,6 +40,7 @@ using namespace deskflow::gui;
 
 #if defined(Q_OS_MACOS)
 bool checkMacAssistiveDevices();
+void showMacAccessibilityRequired();
 #endif
 
 const static auto kHeader = QStringLiteral("%1: %2\n").arg(kAppName, kDisplayVersion);
@@ -141,6 +145,7 @@ int main(int argc, char *argv[])
   }
 
   if (!checkMacAssistiveDevices()) {
+    showMacAccessibilityRequired();
     return 1;
   }
 #endif
@@ -176,5 +181,27 @@ bool checkMacAssistiveDevices()
   bool result = AXIsProcessTrustedWithOptions(options);
   CFRelease(options);
   return result;
+}
+
+void showMacAccessibilityRequired()
+{
+  // Since macOS 27.3 the system prompt above is only shown to apps with an Accessibility designation,
+  // so without this message Deskflow would quit without telling the user why.
+  const auto result = QMessageBox::information(
+      nullptr, kAppName,
+      //: Use the setting names that macOS System Settings shows in your language
+      QObject::tr(
+          "%1 needs permission to control this computer. Allow it in System Settings > Privacy & Security > "
+          "Accessibility, or under System & App Protection Override on macOS 27.3 and later, then open %1 again."
+      )
+          .arg(kAppName),
+      QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok
+  );
+
+  if (result == QMessageBox::Ok) {
+    QDesktopServices::openUrl(
+        QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
+    );
+  }
 }
 #endif

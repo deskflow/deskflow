@@ -898,6 +898,11 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>%1 уже запущен</translation>
     </message>
     <message>
+        <source>%1 needs permission to control this computer. Allow it in System Settings &gt; Privacy &amp; Security &gt; Accessibility, or under System &amp; App Protection Override on macOS 27.3 and later, then open %1 again.</source>
+        <extracomment>Use the setting names that macOS System Settings shows in your language</extracomment>
+        <translation>%1 требуется разрешение на управление этим компьютером. Разрешите его в разделе Системные настройки &gt; Конфиденциальность и безопасность &gt; Универсальный доступ или в разделе Обход защиты системы и приложений в macOS 27.3 и новее, затем снова откройте %1.</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>
