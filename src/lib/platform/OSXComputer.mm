@@ -140,7 +140,13 @@ static void showCursorShields()
 static void hideCursorShields()
 {
   dispatch_async(dispatch_get_main_queue(), ^{
+    const bool wereShown = s_cursorShields.count > 0;
     removeCursorShields();
+
+    // undo the blank image, since not every window under the cursor sets its own when it moves
+    if (wereShown) {
+      [NSCursor.arrowCursor set];
+    }
   });
 }
 
