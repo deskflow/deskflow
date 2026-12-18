@@ -900,6 +900,11 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>%1 已经在运行中</translation>
     </message>
     <message>
+        <source>%1 needs permission to control this computer. Allow it in System Settings &gt; Privacy &amp; Security &gt; Accessibility, or under System &amp; App Protection Override on macOS 27.3 and later, then open %1 again.</source>
+        <extracomment>Use the setting names that macOS System Settings shows in your language</extracomment>
+        <translation>%1 需要权限才能控制这台电脑。请在 系统设置 &gt; 隐私与安全 &gt; 无障碍 中允许它，或在 macOS 27.3 及更高版本的 系统与App保护覆盖 中允许它，然后重新打开 %1。</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>

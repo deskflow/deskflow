@@ -898,6 +898,11 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>%1이(가) 이미 실행 중입니다</translation>
     </message>
     <message>
+        <source>%1 needs permission to control this computer. Allow it in System Settings &gt; Privacy &amp; Security &gt; Accessibility, or under System &amp; App Protection Override on macOS 27.3 and later, then open %1 again.</source>
+        <extracomment>Use the setting names that macOS System Settings shows in your language</extracomment>
+        <translation>%1이(가) 이 컴퓨터를 제어하려면 권한이 필요합니다. 시스템 설정 &gt; 개인정보 보호 및 보안 &gt; 손쉬운 사용에서 허용하거나, macOS 27.3 이상에서는 시스템 및 앱 보호 기능 오버라이드에서 허용한 다음 %1을(를) 다시 여십시오.</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>
