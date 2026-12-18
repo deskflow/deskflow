@@ -432,7 +432,7 @@ void OSXComputer::constructMouseButtonEventMap()
   }
 }
 
-void OSXComputer::postMouseEvent(CGPoint &pos) const
+void OSXComputer::postMouseEvent(CGPoint &pos, const CGPoint *relativeDelta) const
 {
   // check if cursor position is valid on the client display configuration
   // stkamp@users.sourceforge.net
@@ -486,6 +486,11 @@ void OSXComputer::postMouseEvent(CGPoint &pos) const
 
   SInt64 deltaY = pos.y;
   deltaY -= m_yCursor;
+  // Preserve relative input even when the display clips the cursor position.
+  if (relativeDelta) {
+    deltaX = static_cast<SInt64>(relativeDelta->x);
+    deltaY = static_cast<SInt64>(relativeDelta->y);
+  }
 
   CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, deltaX);
   CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, deltaY);
@@ -616,7 +621,8 @@ void OSXComputer::fakeMouseRelativeMove(int32_t dx, int32_t dy) const
   m_yCursor = static_cast<int32_t>(oldPos.y);
   pos.x = oldPos.x + dx;
   pos.y = oldPos.y + dy;
-  postMouseEvent(pos);
+  const CGPoint delta = CGPointMake(dx, dy);
+  postMouseEvent(pos, &delta);
 
   // we now assume we don't know the current cursor position
   m_cursorPosValid = false;
