@@ -101,6 +101,9 @@ std::string XWindowsClipboardBMPConverter::toIClipboard(const std::string &bmp) 
 
   // get offset to image data
   uint32_t offset = fromLEU32(rawBMPHeader + 10);
+  if (offset < 14 + 40 || offset >= bmp.size()) {
+    return {};
+  }
 
   // construct BMP
   if (offset == 14 + 40) {
