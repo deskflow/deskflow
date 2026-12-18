@@ -898,6 +898,19 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>%1이(가) 이미 실행 중입니다</translation>
     </message>
     <message>
+        <source>%1 needs permission to capture and control the keyboard and mouse. macOS treats this as being able to access everything, but %1 only uses it for keyboard and mouse input.
+
+In the settings, add %1 and click &quot;Override System Protections&quot;, then open %1 again.</source>
+        <extracomment>Use the name that macOS System Settings shows in your language for the quoted button</extracomment>
+        <translation>%1이(가) 키보드와 마우스를 캡처하고 제어하려면 권한이 필요합니다. macOS는 이를 모든 것에 접근할 수 있는 권한으로 취급하지만, %1은(는) 키보드와 마우스 입력에만 사용합니다.
+
+설정에서 %1을(를) 추가하고 &quot;시스템 보호 기능 오버라이드&quot;를 클릭한 다음 %1을(를) 다시 여십시오.</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>설정 열기</translation>
+    </message>
+    <message>
         <source>Alt</source>
         <translation type="unfinished">Alt</translation>
     </message>
