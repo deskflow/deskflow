@@ -141,6 +141,25 @@ static void setBlankCursorLater()
   });
 }
 
+static NSWindow *newMouseBlockingWindow(NSRect frame)
+{
+  NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+                                                 styleMask:NSWindowStyleMaskBorderless
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+  window.releasedWhenClosed = NO;
+  window.opaque = NO;
+  window.backgroundColor = NSColor.clearColor;
+  window.hasShadow = NO;
+  window.ignoresMouseEvents = NO; // or the transparent window would pass the mouse through
+  window.level = NSScreenSaverWindowLevel;
+  window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary |
+                              NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
+  [window setFrame:frame display:NO];
+  [window orderFrontRegardless];
+  return window;
+}
+
 static void removeCursorShields()
 {
   for (NSWindow *shield in s_cursorShields) {
@@ -158,21 +177,7 @@ static void showCursorShields()
     }
     removeCursorShields();
     for (NSScreen *screen in NSScreen.screens) {
-      NSWindow *shield = [[NSWindow alloc] initWithContentRect:screen.frame
-                                                     styleMask:NSWindowStyleMaskBorderless
-                                                       backing:NSBackingStoreBuffered
-                                                         defer:NO];
-      shield.releasedWhenClosed = NO;
-      shield.opaque = NO;
-      shield.backgroundColor = NSColor.clearColor;
-      shield.hasShadow = NO;
-      shield.ignoresMouseEvents = NO;
-      shield.level = NSScreenSaverWindowLevel;
-      shield.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary |
-                                  NSWindowCollectionBehaviorFullScreenAuxiliary |
-                                  NSWindowCollectionBehaviorIgnoresCycle;
-      [shield setFrame:screen.frame display:NO];
-      [shield orderFrontRegardless];
+      NSWindow *shield = newMouseBlockingWindow(screen.frame);
       [s_cursorShields addObject:shield];
       [shield release];
     }
