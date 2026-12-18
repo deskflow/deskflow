@@ -23,6 +23,7 @@
 #include <bitset>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -162,6 +163,10 @@ private:
 
   void handleConfirmSleep(const Event &event);
 
+  //! Chooses the park point again and returns it
+  CGPoint updateParkedCursor();
+  //! The park point in use. Safe to call from any thread
+  CGPoint parkedCursor() const;
   //! Makes the next mouse deltas discount a warp from \p from to the park point
   void expectWarpFrom(CGPoint from);
   //! Warps the cursor back to the park point and freezes it there, after it moved to \p from
@@ -261,11 +266,14 @@ private:
 
   bool m_cursorHidden;
   std::atomic<bool> m_appSwitcherOpen = false; // written by the event tap thread, read in leave()
+  std::atomic<int> m_rehideAttempts = 0;
+
+  // the event tap thread uses these too. never held during a call to macOS, which could stall the tap
+  mutable std::mutex m_parkMutex;
   CGPoint m_parkedCursor = CGPointZero;
+  CGPoint m_warpDelta = CGPointZero;
   int m_warpPendingEvents = 0;
   static constexpr int WarpPendingEventLimit = 5;
-  int m_rehideAttempts = 0;
-  CGPoint m_warpDelta = CGPointZero;
 
   // keyboard stuff
   OSXKeyState *m_keyState;

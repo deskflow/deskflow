@@ -946,19 +946,19 @@ void OSXComputer::leave()
     setBlankCursorNow();
 
     // move off the dock before the shield covers it, or the dock stays magnified
-    m_parkedCursor = CGPointMake(m_xCenter, m_yCenter);
-    CGWarpMouseCursorPosition(m_parkedCursor);
+    const CGPoint park = updateParkedCursor();
+    CGWarpMouseCursorPosition(park);
 
     // a warp sends no event, and the dock only lets go of the cursor (and unmagnifies) when it sees one leave it.
     // posted below our hid tap, so onMouseMove never sees it
-    CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, m_parkedCursor, kCGMouseButtonLeft);
+    CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, park, kCGMouseButtonLeft);
     CGEventPost(kCGSessionEventTap, parkMove);
     CFRelease(parkMove);
 
     expectWarpFrom(exit);
     LOG_DEBUG(
-        "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, m_parkedCursor.x,
-        m_parkedCursor.y, m_warpDelta.x, m_warpDelta.y
+        "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, park.x, park.y,
+        park.x - exit.x, park.y - exit.y
     );
 
     showCursorShields();
@@ -1183,7 +1183,7 @@ bool OSXComputer::onMouseMove(CGEventRef event)
 
     // the capture can be undone by a foreground app, so pin the cursor if it drifts
     const CGPoint live = liveCursorPosition();
-    if (live.x != m_parkedCursor.x || live.y != m_parkedCursor.y) {
+    if (!CGPointEqualToPoint(live, parkedCursor())) {
       LOG_DEBUG("cursor drifted while away, pinning: %+f,%+f", live.x, live.y);
       pinCursorAtPark(live);
     }
@@ -1205,13 +1205,14 @@ bool OSXComputer::onMouseMove(CGEventRef event)
         LOG_DEBUG("returned while hiding the cursor again, showed it");
         m_rehideAttempts = 0;
       } else if (!CGCursorIsVisible()) {
-        LOG_DEBUG("re-hid cursor while away, attempts: %d", m_rehideAttempts);
+        LOG_DEBUG("re-hid cursor while away, attempts: %d", m_rehideAttempts.load());
         m_rehideAttempts = 0;
       } else {
         m_rehideAttempts++;
       }
     }
 
+    std::unique_lock lock(m_parkMutex);
     // usually the first event after the warp carries it, but not always, so only remove it from one that looks like it
     if (m_warpPendingEvents > 0) {
       const auto realDx = dx - (int32_t)lround(m_warpDelta.x);
@@ -1226,6 +1227,7 @@ bool OSXComputer::onMouseMove(CGEventRef event)
         LOG_DEBUG("mouse delta without park warp: %+d,%+d, events left to wait: %d", dx, dy, m_warpPendingEvents);
       }
     }
+    lock.unlock();
 
     if (dx != 0 || dy != 0) {
       sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(dx, dy));
@@ -1725,18 +1727,34 @@ void OSXComputer::handleConfirmSleep(const Event &event)
   }
 }
 
+CGPoint OSXComputer::updateParkedCursor()
+{
+  const CGPoint park = CGPointMake(m_xCenter, m_yCenter);
+  std::scoped_lock lock(m_parkMutex);
+  m_parkedCursor = park;
+  return park;
+}
+
+CGPoint OSXComputer::parkedCursor() const
+{
+  std::scoped_lock lock(m_parkMutex);
+  return m_parkedCursor;
+}
+
 // one of the next few raw deltas includes the warp distance, which would bounce back onto this computer
 void OSXComputer::expectWarpFrom(CGPoint from)
 {
+  std::scoped_lock lock(m_parkMutex);
   m_warpDelta = CGPointMake(m_parkedCursor.x - from.x, m_parkedCursor.y - from.y);
   m_warpPendingEvents = WarpPendingEventLimit;
 }
 
 void OSXComputer::pinCursorAtPark(CGPoint from)
 {
-  CGWarpMouseCursorPosition(m_parkedCursor);
+  const CGPoint park = parkedCursor();
+  CGWarpMouseCursorPosition(park);
   CGAssociateMouseAndMouseCursorPosition(false);
-  if (from.x != m_parkedCursor.x || from.y != m_parkedCursor.y) {
+  if (!CGPointEqualToPoint(from, park)) {
     expectWarpFrom(from);
   }
 }
