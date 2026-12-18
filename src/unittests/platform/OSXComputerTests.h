@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "base/Log.h"
+
 #include <QTest>
 
 class OSXComputerTests : public QObject
@@ -12,4 +14,12 @@ class OSXComputerTests : public QObject
 private Q_SLOTS:
   void appSwitcherOpenAfter_inputEvent_tracksOpenState_data();
   void appSwitcherOpenAfter_inputEvent_tracksOpenState();
+  void rehideCursorWith_shownByMacOS_hidesAgain();
+  void rehideCursorWith_away_keepsHideCount();
+  void rehideCursorWith_returnedBefore_leavesCursorShown();
+  void rehideCursorWith_returnedBetweenShowAndHide_leavesCursorShown();
+  void rehideCursorWith_hideRefused_reportsVisible();
+
+private:
+  Log m_log;
 };

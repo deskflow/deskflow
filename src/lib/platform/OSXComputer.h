@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <bitset>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -102,6 +103,19 @@ public:
   //! Whether the Command-Tab app switcher is open after a local input event, given whether it was before
   static bool appSwitcherOpenAfter(bool open, CGEventType type, CGKeyCode key, CGEventFlags flags);
 
+  //! The calls a re-hide makes, passed in so tests can count hides the way macOS does
+  struct CursorHideDeps
+  {
+    std::function<void()> show;
+    std::function<void()> hide;
+    std::function<bool()> isVisible;
+    std::function<bool()> isAway;
+  };
+
+  //! Hides the cursor again if macOS showed it, and returns whether it's hidden. Shows it instead if a return came
+  //! first
+  static bool rehideCursorWith(const CursorHideDeps &deps);
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &e) override;
@@ -163,6 +177,10 @@ private:
 
   void handleConfirmSleep(const Event &event);
 
+  //! Redoes the cursor capture from leave() if the cursor is away, after macOS undid it
+  void recaptureCursor();
+  //! Stops recapturing on screen lock and display wake
+  void removeRecaptureObservers();
   //! Chooses the park point again and returns it
   CGPoint updateParkedCursor();
   //! The park point in use. Safe to call from any thread
@@ -274,6 +292,8 @@ private:
   CGPoint m_warpDelta = CGPointZero;
   int m_warpPendingEvents = 0;
   static constexpr int WarpPendingEventLimit = 5;
+  void *m_screensDidWakeObserver = nullptr; // NSWorkspace observer token, retained
+  void *m_screenLockedObserver = nullptr;   // NSDistributedNotificationCenter observer token, retained
 
   // keyboard stuff
   OSXKeyState *m_keyState;

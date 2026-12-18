@@ -8,6 +8,42 @@
 
 #include "platform/OSXComputer.h"
 
+#include <algorithm>
+
+namespace {
+
+// counts hides the way macOS does: a show does nothing once the cursor is visible
+struct FakeCursor
+{
+  int hideCount = 0;
+  bool away = true;
+  bool shownByMacOS = false;
+  bool refusesHide = false;
+  std::function<void()> onShow;
+
+  OSXComputer::CursorHideDeps deps()
+  {
+    return {
+        .show =
+            [this] {
+              hideCount = std::max(0, hideCount - 1);
+              if (onShow) {
+                onShow();
+              }
+            },
+        .hide =
+            [this] {
+              ++hideCount;
+              shownByMacOS = shownByMacOS && refusesHide;
+            },
+        .isVisible = [this] { return hideCount == 0 || shownByMacOS || refusesHide; },
+        .isAway = [this] { return away; },
+    };
+  }
+};
+
+} // namespace
+
 void OSXComputerTests::appSwitcherOpenAfter_inputEvent_tracksOpenState_data()
 {
   QTest::addColumn<bool>("open");
@@ -42,6 +78,58 @@ void OSXComputerTests::appSwitcherOpenAfter_inputEvent_tracksOpenState()
   QFETCH(bool, expected);
 
   QCOMPARE(OSXComputer::appSwitcherOpenAfter(open, CGEventType(type), CGKeyCode(key), CGEventFlags(flags)), expected);
+}
+
+void OSXComputerTests::rehideCursorWith_shownByMacOS_hidesAgain()
+{
+  FakeCursor cursor{.hideCount = 1, .shownByMacOS = true};
+
+  const bool hidden = OSXComputer::rehideCursorWith(cursor.deps());
+
+  QVERIFY(hidden);
+}
+
+void OSXComputerTests::rehideCursorWith_away_keepsHideCount()
+{
+  FakeCursor cursor{.hideCount = 1};
+
+  OSXComputer::rehideCursorWith(cursor.deps());
+
+  QCOMPARE(cursor.hideCount, 1);
+}
+
+void OSXComputerTests::rehideCursorWith_returnedBefore_leavesCursorShown()
+{
+  FakeCursor cursor{.hideCount = 0, .away = false};
+
+  OSXComputer::rehideCursorWith(cursor.deps());
+
+  QCOMPARE(cursor.hideCount, 0);
+}
+
+void OSXComputerTests::rehideCursorWith_returnedBetweenShowAndHide_leavesCursorShown()
+{
+  FakeCursor cursor{.hideCount = 1};
+  auto deps = cursor.deps();
+  // the return's one show lands between the re-hide's show and its hide
+  cursor.onShow = [&] {
+    cursor.onShow = nullptr;
+    cursor.away = false;
+    deps.show();
+  };
+
+  OSXComputer::rehideCursorWith(deps);
+
+  QCOMPARE(cursor.hideCount, 0);
+}
+
+void OSXComputerTests::rehideCursorWith_hideRefused_reportsVisible()
+{
+  FakeCursor cursor{.hideCount = 1, .refusesHide = true};
+
+  const bool hidden = OSXComputer::rehideCursorWith(cursor.deps());
+
+  QVERIFY(!hidden);
 }
 
 QTEST_MAIN(OSXComputerTests)
