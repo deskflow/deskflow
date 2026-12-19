@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -119,6 +120,7 @@ const KeyNameMapEntry kKeyNameMap[] = {
     {"Menu", kKeyMenu},
     {"Meta_L", kKeyMeta_L},
     {"Meta_R", kKeyMeta_R},
+    {"Muhenkan", kKeyMuhenkan},
     {"NumLock", kKeyNumLock},
     {"PageDown", kKeyPageDown},
     {"PageUp", kKeyPageUp},
