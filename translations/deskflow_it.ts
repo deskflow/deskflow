@@ -1148,6 +1148,14 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
         <translation>Richiedi certificati client</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>Condividi i file degli appunti</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>Abilita questa opzione su entrambi i computer Windows. Il server deve richiedere certificati client.</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation>&amp;Avanzate</translation>
     </message>

@@ -12,9 +12,19 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QList>
+#include <QLocale>
 #include <QMap>
 #include <QObject>
 #include <QTranslator>
+
+namespace {
+QString languageCode(const QString &locale)
+{
+  if (locale.startsWith(QStringLiteral("zh")) || locale.startsWith(QStringLiteral("pt")))
+    return locale;
+  return locale.left(2);
+}
+} // namespace
 
 I18N *I18N::instance()
 {
@@ -78,51 +88,45 @@ I18N::I18N(QObject *parent) : QObject{parent}
     qInfo() << "no qt translations found";
   }
 
-  detectLanguages();
-
-  static const auto s_prefix = QStringLiteral("_");
-
-  if (Settings::value(Settings::Core::Language).toString().isEmpty()) {
-    auto appTranslator = new QTranslator(this);
-    if (appTranslator->load(QLocale(), kAppId, s_prefix, m_appTrPath)) {
+  const QString saved = Settings::value(Settings::Core::Language).toString();
+  const QLocale locale = saved.isEmpty() ? QLocale() : QLocale(saved);
+  const QString prefix = QStringLiteral("_");
+  if (!m_appTrPath.isEmpty()) {
+    auto *appTranslator = new QTranslator(this);
+    if (appTranslator->load(locale, kAppId, prefix, m_appTrPath)) {
+      m_currentLang = languageCode(appTranslator->language());
       m_currentTranslations.append(appTranslator);
       QCoreApplication::installTranslator(appTranslator);
+    } else {
+      delete appTranslator;
     }
-
-    m_currentLang = m_nameMap.key(appTranslator->translate("i18n", "LocalizedName"));
-    if (m_currentLang.isEmpty())
-      m_currentLang = QStringLiteral("en");
-
-    auto qtTranslator = new QTranslator(this);
-    if (qtTranslator->load(QLocale(), QStringLiteral("qt"), s_prefix, m_qtTrPath)) {
+  }
+  if (!m_qtTrPath.isEmpty()) {
+    auto *qtTranslator = new QTranslator(this);
+    if (qtTranslator->load(locale, QStringLiteral("qt"), prefix, m_qtTrPath)) {
       m_currentTranslations.append(qtTranslator);
       QCoreApplication::installTranslator(qtTranslator);
-    }
-  } else {
-    m_currentLang = Settings::value(Settings::Core::Language).toString();
-    const auto translations = m_translations.value(m_currentLang);
-    for (const auto &translation : translations) {
-      auto translator = new QTranslator(this);
-      if (translator->load(translation)) {
-        m_currentTranslations.append(translator);
-        QCoreApplication::installTranslator(translator);
-      }
+    } else {
+      delete qtTranslator;
     }
   }
 }
 
 QStringList I18N::detectedLanguages()
 {
+  instance()->ensureLanguagesDetected();
   return instance()->m_nameMap.values();
 }
 
 QString I18N::nativeTo639Name(QString nativeName)
 {
+  instance()->ensureLanguagesDetected();
   return instance()->m_nameMap.key(nativeName);
 }
 
 QString I18N::toNativeName(QString shortName)
 {
+  instance()->ensureLanguagesDetected();
   return instance()->m_nameMap.value(shortName);
 }
 
@@ -137,6 +141,7 @@ void I18N::setLanguage(const QString &langName)
     return;
   }
 
+  instance()->ensureLanguagesDetected();
   if (!instance()->m_translations.contains(langName)) {
     return;
   }
@@ -156,6 +161,8 @@ void I18N::setLanguage(const QString &langName)
     if (translator->load(translation)) {
       instance()->m_currentTranslations.append(translator);
       QCoreApplication::installTranslator(translator);
+    } else {
+      delete translator;
     }
   }
 
@@ -167,8 +174,15 @@ void I18N::reDetectLanguages()
   instance()->detectLanguages();
 }
 
+void I18N::ensureLanguagesDetected()
+{
+  if (!m_languagesDetected)
+    detectLanguages();
+}
+
 void I18N::detectLanguages()
 {
+  m_languagesDetected = true;
   const auto oldList = m_translations;
   m_translations.clear();
   m_nameMap.clear();
@@ -177,11 +191,12 @@ void I18N::detectLanguages()
   QMap<QString, QString> appTranslations;
   QStringList detectedLangCodes;
   QDir dir(m_appTrPath);
-  QStringList langList = dir.entryList(nameFilter, QDir::Files, QDir::Name);
+  QStringList langList = m_appTrPath.isEmpty() ? QStringList{} : dir.entryList(nameFilter, QDir::Files, QDir::Name);
 
   for (const QString &translation : std::as_const(langList)) {
     QTranslator translator;
-    std::ignore = translator.load(translation, dir.absolutePath());
+    if (!translator.load(translation, dir.absolutePath()))
+      continue;
     const auto longCode = translator.language();
     //: Replace with your Language name
     //: This is a required string
@@ -189,12 +204,7 @@ void I18N::detectLanguages()
     if (nativeLang.isEmpty())
       nativeLang = QStringLiteral("English");
 
-    QString shortCode;
-    if (longCode.startsWith(QStringLiteral("zh")) || longCode.startsWith(QStringLiteral("pt")))
-      shortCode = longCode;
-    else
-      shortCode = longCode.mid(0, 2);
-
+    const QString shortCode = languageCode(longCode);
     appTranslations.insert(shortCode, translator.filePath());
     m_nameMap.insert(shortCode, nativeLang);
     detectedLangCodes.append(QStringLiteral("qt_%1.qm").arg(shortCode));
@@ -202,7 +212,9 @@ void I18N::detectLanguages()
 
   dir.setPath(m_qtTrPath);
   const static auto qtTrNameLen = 3; // length of qt_
-  langList = dir.entryList(detectedLangCodes, QDir::Files, QDir::Name);
+  langList.clear();
+  if (!m_qtTrPath.isEmpty() && !detectedLangCodes.isEmpty())
+    langList = dir.entryList(detectedLangCodes, QDir::Files, QDir::Name);
 
   QMap<QString, QString> qtTranslations;
   for (const QString &translation : std::as_const(langList)) {
@@ -211,8 +223,12 @@ void I18N::detectLanguages()
   }
 
   const QStringList keys = appTranslations.keys();
-  for (const QString &lang : keys)
-    m_translations.insert(lang, {appTranslations.value(lang), qtTranslations.value(lang)});
+  for (const QString &lang : keys) {
+    QStringList catalogs{appTranslations.value(lang)};
+    if (qtTranslations.contains(lang))
+      catalogs.append(qtTranslations.value(lang));
+    m_translations.insert(lang, catalogs);
+  }
 
   if (oldList != m_translations)
     Q_EMIT languagesChanged(m_translations.keys());

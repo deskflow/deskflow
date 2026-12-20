@@ -66,6 +66,16 @@ if(WIN32)
     RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
   )
 
+  # Keep build-tree and portable GUIs self-contained when only a translation changes.
+  get_target_property(app_catalogs app_translations DESKFLOW_QM_FILES)
+  add_custom_target(stage_windows_catalogs
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/translations"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${app_catalogs} "$<TARGET_FILE_DIR:${target}>/translations"
+    COMMAND_EXPAND_LISTS VERBATIM
+  )
+  add_dependencies(stage_windows_catalogs app_translations)
+  add_dependencies(${target} stage_windows_catalogs)
+
   set(QT_DEPENDS_DIR ${CMAKE_BINARY_DIR}/qt-depends)
 
   add_custom_command(

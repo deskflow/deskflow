@@ -97,6 +97,25 @@ void I18NTests::setLangTest_currentLang()
   QCOMPARE(spy.count(), 0);
 }
 
+void I18NTests::fileClipboardStrings_data()
+{
+  QTest::addColumn<QString>("language");
+  for (const auto &language : m_langMap)
+    QTest::newRow(qPrintable(language)) << language;
+}
+
+void I18NTests::fileClipboardStrings()
+{
+  QFETCH(QString, language);
+  I18N::setLanguage(language);
+  QCOMPARE(I18N::currentLanguage(), language);
+  for (const auto *source : {"Share clipboard files", "Enable on both Windows computers. The server must require client certificates."}) {
+    const QString translated = QCoreApplication::translate("SettingsDialog", source);
+    QVERIFY(!translated.isEmpty());
+    QCOMPARE(translated == QString::fromLatin1(source), language == QStringLiteral("en"));
+  }
+}
+
 void I18NTests::reDetectTest()
 {
   QSignalSpy spy(I18N::instance(), &I18N::languagesChanged);

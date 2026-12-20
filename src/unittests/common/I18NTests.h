@@ -20,6 +20,8 @@ private Q_SLOTS:
   void setLangTest_validLangs();
   void setLangTest_invalidLang();
   void setLangTest_currentLang();
+  void fileClipboardStrings_data();
+  void fileClipboardStrings();
   void reDetectTest();
 
 private:

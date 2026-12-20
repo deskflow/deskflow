@@ -74,7 +74,9 @@ private:
   I18N *operator=(I18N &other) = delete;
   I18N(const I18N &other) = delete;
   ~I18N() override = default;
+  void ensureLanguagesDetected();
   void detectLanguages();
+  bool m_languagesDetected = false;
 
   QMap<QString, QStringList> m_translations;
   QMap<QString, QString> m_nameMap;

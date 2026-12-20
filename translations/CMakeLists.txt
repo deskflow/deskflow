@@ -27,6 +27,9 @@ qt_create_translation(TRS ${CMAKE_SOURCE_DIR}/src ${${CMAKE_PROJECT_NAME}_TRS} O
 
 #ensure that the targets are built always
 add_custom_target(app_translations ALL DEPENDS ${TRS})
+if(WIN32)
+  set_property(TARGET app_translations PROPERTY DESKFLOW_QM_FILES "${TRS}")
+endif()
 
 if (NOT BUILD_OSX_BUNDLE)
   # install our translations

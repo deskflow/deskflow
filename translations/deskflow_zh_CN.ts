@@ -1150,6 +1150,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>需要客户端证书</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>共享剪贴板文件</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>请在两台 Windows 电脑上都启用。服务器必须要求客户端证书。</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation>高级(&amp;A)</translation>
     </message>

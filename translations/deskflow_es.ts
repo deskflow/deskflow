@@ -1148,6 +1148,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <translation type="unfinished">Requerir certificados de cliente</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>Compartir archivos del portapapeles</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>Actívalo en ambos equipos Windows. El servidor debe requerir certificados de cliente.</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation type="unfinished">&amp;Avanzado</translation>
     </message>

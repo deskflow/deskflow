@@ -1148,6 +1148,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>클라이언트 인증서 요구</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>클립보드 파일 공유</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>두 Windows 컴퓨터에서 모두 활성화하세요. 서버에서 클라이언트 인증서를 요구해야 합니다.</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation>고급(&amp;A)</translation>
     </message>

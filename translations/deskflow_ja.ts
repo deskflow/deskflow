@@ -1150,6 +1150,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>クライアント証明書を要求する</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>クリップボードのファイルを共有</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>両方の Windows コンピューターで有効にしてください。サーバーではクライアント証明書が必要です。</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation>詳細(&amp;A)</translation>
     </message>

@@ -1146,6 +1146,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>Требовать сертификаты клиентов</translation>
     </message>
     <message>
+        <source>Share clipboard files</source>
+        <translation>Общий доступ к файлам буфера обмена</translation>
+    </message>
+    <message>
+        <source>Enable on both Windows computers. The server must require client certificates.</source>
+        <translation>Включите на обоих компьютерах Windows. Сервер должен требовать сертификаты клиентов.</translation>
+    </message>
+    <message>
         <source>&amp;Advanced</source>
         <translation>&amp;Расширенные</translation>
     </message>
