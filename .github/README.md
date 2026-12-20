@@ -95,10 +95,11 @@ macOS users who download directly from releases may need to run `xattr -c /Appli
 
 It is recommended to install Deskflow using [Homebrew](https://brew.sh) from our [homebrew-tap](https://github.com/deskflow/homebrew-tap)
 
-To add our tap, run:
+To add and trust our tap, run:
 
 ```
 brew tap deskflow/tap
+brew trust deskflow/tap
 ```
 
 Then install either:
