@@ -281,7 +281,7 @@ void MSWindowsComputer::leave()
 {
   // get keyboard layout of foreground window.  we'll use this
   // keyboard layout for translating keys sent to clients.
-  m_keyLayout = AppUtilWindows::instance().getCurrentKeyboardLayout();
+  m_keyLayout = AppUtilWindows::getCurrentKeyboardLayout();
 
   // tell the key mapper about the keyboard layout
   m_keyState->setKeyLayout(m_keyLayout);

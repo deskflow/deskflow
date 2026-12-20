@@ -176,6 +176,8 @@ public:
   //@}
 
 private:
+  friend class MSWindowsDesksTests;
+
   class Desk
   {
   public:
@@ -186,7 +188,7 @@ private:
     HDESK m_desk;
     HWND m_window;
     HWND m_foregroundWindow;
-    bool m_lowLevel;
+    bool m_lowLevel = false;
     bool m_hasRelativeRestorePosition = false;
     int32_t m_relativeRestoreX = 0;
     int32_t m_relativeRestoreY = 0;
@@ -202,6 +204,7 @@ private:
   void destroyWindow(HWND) const;
 
   // message handlers
+  static LONG normalizedCoordinate(int32_t pixel, int32_t origin, int32_t extent);
   void deskMouseMove(int32_t x, int32_t y) const;
   void deskMouseRelativeMove(int32_t dx, int32_t dy) const;
   void saveRelativeRestorePosition(Desk *desk) const;
@@ -214,6 +217,7 @@ private:
   Desk *addDesk(const std::wstring &name, HDESK hdesk);
   void removeDesks();
   void checkDesk();
+  void checkDesk(HDESK inputDesktop);
   bool isDeskAccessible(const Desk *desk) const;
   void handleCheckDesk();
 

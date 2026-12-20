@@ -40,7 +40,7 @@ public:
   void exitApp(int code) override;
   std::vector<std::string> getKeyboardLayoutList() override;
   std::string getCurrentLanguageCode() override;
-  HKL getCurrentKeyboardLayout() const;
+  static HKL getCurrentKeyboardLayout();
 
 private:
   AppExitMode m_exitMode;

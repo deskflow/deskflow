@@ -21,6 +21,7 @@
 #include "platform/MSWindowsComputer.h"
 #include "platform/MSWindowsHook.h"
 
+#include <algorithm>
 #include <malloc.h>
 
 // these are only defined when WINVER >= 0x0500
@@ -81,21 +82,33 @@
 // enable; <unused>
 #define DESKFLOW_MSG_FAKE_INPUT DESKFLOW_HOOK_LAST_MSG + 12
 
+static void sendInputEvent(INPUT &input)
+{
+  static thread_local bool rejected = false;
+  const bool success = SendInput(1, &input, sizeof(input)) == 1;
+  if (!success && !rejected) {
+    LOG_WARN("Windows rejected simulated input. Check the active desktop and the foreground application's privileges.");
+  } else if (success && rejected) {
+    LOG_INFO("Windows is accepting simulated input again");
+  }
+  rejected = !success;
+}
+
 static void send_keyboard_input(WORD wVk, WORD wScan, DWORD dwFlags)
 {
-  INPUT inp;
+  INPUT inp{};
   inp.type = INPUT_KEYBOARD;
   inp.ki.wVk = (dwFlags & KEYEVENTF_UNICODE) ? 0 : wVk; // 1..254 inclusive otherwise
   inp.ki.wScan = wScan;
   inp.ki.dwFlags = dwFlags & 0xF;
   inp.ki.time = 0;
   inp.ki.dwExtraInfo = 0;
-  SendInput(1, &inp, sizeof(inp));
+  sendInputEvent(inp);
 }
 
 static void send_mouse_input(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData)
 {
-  INPUT inp;
+  INPUT inp{};
   inp.type = INPUT_MOUSE;
   inp.mi.dwFlags = dwFlags;
   inp.mi.dx = dx;
@@ -103,7 +116,7 @@ static void send_mouse_input(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData)
   inp.mi.mouseData = dwData;
   inp.mi.time = 0;
   inp.mi.dwExtraInfo = 0;
-  SendInput(1, &inp, sizeof(inp));
+  sendInputEvent(inp);
 }
 
 //
@@ -124,7 +137,7 @@ MSWindowsDesks::MSWindowsDesks(
 
   m_cursor = createBlankCursor();
   m_deskClass = createDeskWindowClass(m_isPrimary);
-  m_keyLayout = AppUtilWindows::instance().getCurrentKeyboardLayout();
+  m_keyLayout = AppUtilWindows::getCurrentKeyboardLayout();
   resetOptions();
 }
 
@@ -170,11 +183,14 @@ void MSWindowsDesks::disable()
 
 void MSWindowsDesks::enter()
 {
+  m_isOnComputer = true;
   sendMessage(DESKFLOW_MSG_ENTER, 0, 0);
 }
 
 void MSWindowsDesks::leave(HKL keyLayout)
 {
+  m_isOnComputer = false;
+  m_keyLayout = keyLayout;
   sendMessage(DESKFLOW_MSG_LEAVE, (WPARAM)keyLayout, 0);
 }
 
@@ -351,8 +367,11 @@ bool MSWindowsDesks::restoreRelativeCursorPosition(Desk *desk) const
 void MSWindowsDesks::sendMessage(UINT msg, WPARAM wParam, LPARAM lParam) const
 {
   if (m_activeDesk != nullptr && m_activeDesk->m_window != nullptr) {
-    PostThreadMessage(m_activeDesk->m_threadID, msg, wParam, lParam);
-    waitForDesk();
+    if (PostThreadMessage(m_activeDesk->m_threadID, msg, wParam, lParam)) {
+      waitForDesk();
+    } else {
+      LOG_DEBUG("could not post to the desk thread, error=%lu", GetLastError());
+    }
   }
 }
 
@@ -450,16 +469,23 @@ LRESULT CALLBACK MSWindowsDesks::secondaryDeskProc(HWND hwnd, UINT msg, WPARAM w
   return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
+LONG MSWindowsDesks::normalizedCoordinate(int32_t pixel, int32_t origin, int32_t extent)
+{
+  // A pixel occupies a range in the 16-bit absolute coordinate space. Aim at its centre.
+  const auto offset = std::clamp<int64_t>(int64_t{pixel} - origin, 0, int64_t{extent} - 1);
+  return static_cast<LONG>(((2 * offset + 1) * 65536) / (2 * int64_t{extent}));
+}
+
 void MSWindowsDesks::deskMouseMove(int32_t x, int32_t y) const
 {
-  // when using absolute positioning with mouse_event(),
-  // the normalized device coordinates range over only
-  // the primary computer.
-  int32_t w = GetSystemMetrics(SM_CXSCREEN);
-  int32_t h = GetSystemMetrics(SM_CYSCREEN);
+  const auto width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const auto height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  if (width <= 0 || height <= 0)
+    return;
   send_mouse_input(
-      MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, (DWORD)((65535.0f * x) / (w - 1) + 0.5f),
-      (DWORD)((65535.0f * y) / (h - 1) + 0.5f), 0
+      MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+      normalizedCoordinate(x, GetSystemMetrics(SM_XVIRTUALSCREEN), width),
+      normalizedCoordinate(y, GetSystemMetrics(SM_YVIRTUALSCREEN), height), 0
   );
 }
 
@@ -544,17 +570,17 @@ void MSWindowsDesks::deskEnter(Desk *desk)
 
   SetWindowPos(desk->m_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
 
-  // restore the foreground window
-  // XXX -- this raises the window to the top of the Z-order.  we
-  // want it to stay wherever it was to properly support X-mouse
-  // (mouse over activation) but i've no idea how to do that.
-  // the obvious workaround of using SetWindowPos() to move it back
-  // after being raised doesn't work.
-  DWORD thisThread = GetWindowThreadProcessId(desk->m_window, nullptr);
-  DWORD thatThread = GetWindowThreadProcessId(desk->m_foregroundWindow, nullptr);
-  AttachThreadInput(thatThread, thisThread, TRUE);
-  SetForegroundWindow(desk->m_foregroundWindow);
-  AttachThreadInput(thatThread, thisThread, FALSE);
+  // Only the primary desktop saves a foreground window in deskLeave().
+  if (!m_isPrimary)
+    return;
+  if (IsWindow(desk->m_foregroundWindow)) {
+    const DWORD thisThread = GetCurrentThreadId();
+    const DWORD thatThread = GetWindowThreadProcessId(desk->m_foregroundWindow, nullptr);
+    const bool attached = thatThread && thatThread != thisThread && AttachThreadInput(thatThread, thisThread, TRUE);
+    SetForegroundWindow(desk->m_foregroundWindow);
+    if (attached)
+      AttachThreadInput(thatThread, thisThread, FALSE);
+  }
   EnableWindow(desk->m_window, desk->m_lowLevel ? FALSE : TRUE);
   desk->m_foregroundWindow = nullptr;
 }
@@ -676,7 +702,12 @@ void MSWindowsDesks::deskThread(const void *vdesk)
     m_deskReady.broadcast();
   }
 
-  while (GetMessage(&msg, nullptr, 0, 0)) {
+  if (!desk->m_window) {
+    closeDesktop(desk->m_desk);
+    return;
+  }
+
+  while (GetMessage(&msg, nullptr, 0, 0) > 0) {
     switch (msg.message) {
     default:
       TranslateMessage(&msg);
@@ -713,14 +744,11 @@ void MSWindowsDesks::deskThread(const void *vdesk)
       break;
 
     case DESKFLOW_MSG_ENTER:
-      m_isOnComputer = true;
       deskEnter(desk);
       break;
 
     case DESKFLOW_MSG_LEAVE:
-      m_isOnComputer = false;
-      m_keyLayout = (HKL)msg.wParam;
-      deskLeave(desk, m_keyLayout);
+      deskLeave(desk, reinterpret_cast<HKL>(msg.wParam));
       break;
 
     case DESKFLOW_MSG_FAKE_KEY:
@@ -806,6 +834,12 @@ MSWindowsDesks::Desk *MSWindowsDesks::addDesk(const std::wstring &name, HDESK hd
   desk->m_targetID = GetCurrentThreadId();
   desk->m_thread = new Thread(new TMethodJob<MSWindowsDesks>(this, &MSWindowsDesks::deskThread, desk));
   waitForDesk();
+  if (!desk->m_window) {
+    desk->m_thread->wait();
+    delete desk->m_thread;
+    delete desk;
+    return nullptr;
+  }
   m_desks.try_emplace(name, desk);
   return desk;
 }
@@ -826,13 +860,29 @@ void MSWindowsDesks::removeDesks()
 
 void MSWindowsDesks::checkDesk()
 {
-  // get current desktop.  if we already know about it then return.
+  checkDesk(openInputDesktop());
+}
+
+void MSWindowsDesks::checkDesk(HDESK hdesk)
+{
+  const auto name = getDesktopName(hdesk);
+  if (name.empty()) {
+    closeDesktop(hdesk);
+    if (m_activeDesk)
+      LOG_DEBUG("input desktop unavailable, suspending input until an accessible desktop returns");
+    m_activeDesk = nullptr;
+    m_activeDeskName.clear();
+    return;
+  }
   Desk *desk;
-  HDESK hdesk = openInputDesktop();
-  std::wstring name = getDesktopName(hdesk);
   Desks::const_iterator index = m_desks.find(name);
   if (index == m_desks.end()) {
     desk = addDesk(name, hdesk);
+    if (!desk) {
+      m_activeDesk = nullptr;
+      m_activeDeskName.clear();
+      return;
+    }
     // hold on to hdesk until thread exits so the desk can't
     // be removed by the system
   } else {
@@ -847,7 +897,7 @@ void MSWindowsDesks::checkDesk()
   // stop.
   if (name != m_activeDeskName && !m_screensaver->isActive()) {
     // show cursor on previous desk
-    bool wasOnComputer = m_isOnComputer;
+    const bool wasOnComputer = m_isOnComputer;
     if (!wasOnComputer) {
       sendMessage(DESKFLOW_MSG_ENTER, 0, 0);
     }
@@ -868,8 +918,10 @@ void MSWindowsDesks::checkDesk()
     m_activeDeskName = name;
     sendMessage(DESKFLOW_MSG_SWITCH, 0, 0);
 
-    // hide cursor on new desk
-    if (!wasOnComputer) {
+    // The protocol may have sent enter/leave while the desktop was inaccessible.
+    if (wasOnComputer && !m_isPrimary) {
+      sendMessage(DESKFLOW_MSG_ENTER, 0, 0);
+    } else if (!wasOnComputer) {
       sendMessage(DESKFLOW_MSG_LEAVE, (WPARAM)m_keyLayout, 0);
     }
 
@@ -927,16 +979,15 @@ void MSWindowsDesks::closeDesktop(HDESK desk)
 
 std::wstring MSWindowsDesks::getDesktopName(HDESK desk)
 {
-  if (desk == nullptr) {
-    return std::wstring();
-  } else {
-    DWORD size;
-    GetUserObjectInformation(desk, UOI_NAME, nullptr, 0, &size);
-    TCHAR *name = (TCHAR *)alloca(size + sizeof(TCHAR));
-    GetUserObjectInformation(desk, UOI_NAME, name, size, &size);
-    std::wstring result(name);
-    return result;
-  }
+  DWORD bytes = 0;
+  if (!desk || GetUserObjectInformationW(desk, UOI_NAME, nullptr, 0, &bytes) || bytes < sizeof(wchar_t))
+    return {};
+
+  std::wstring name(bytes / sizeof(wchar_t), L'\0');
+  if (!GetUserObjectInformationW(desk, UOI_NAME, name.data(), static_cast<DWORD>(name.size() * sizeof(wchar_t)), &bytes))
+    return {};
+  name.resize(wcslen(name.c_str()));
+  return name;
 }
 
 HWND MSWindowsDesks::getForegroundWindow() const

@@ -163,7 +163,7 @@ std::string AppUtilWindows::getCurrentLanguageCode()
   return code;
 }
 
-HKL AppUtilWindows::getCurrentKeyboardLayout() const
+HKL AppUtilWindows::getCurrentKeyboardLayout()
 {
   HKL layout = nullptr;
 
