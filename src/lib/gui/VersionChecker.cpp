@@ -17,13 +17,16 @@
 #include <QRegularExpression>
 #include <climits>
 
-VersionChecker::VersionChecker(QObject *parent) : QObject(parent), m_network{new QNetworkAccessManager(this)}
+VersionChecker::VersionChecker(QObject *parent) : QObject(parent)
 {
-  connect(m_network, &QNetworkAccessManager::finished, this, &VersionChecker::replyFinished, Qt::UniqueConnection);
 }
 
-void VersionChecker::checkLatest() const
+void VersionChecker::checkLatest()
 {
+  if (!m_network) {
+    m_network = new QNetworkAccessManager(this);
+    connect(m_network, &QNetworkAccessManager::finished, this, &VersionChecker::replyFinished);
+  }
   const QString url = Settings::value(Settings::Gui::UpdateCheckUrl).toString();
   qDebug("checking for updates at: %s", qPrintable(url));
   auto request = QNetworkRequest(url);

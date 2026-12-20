@@ -17,7 +17,7 @@ class VersionChecker : public QObject
   Q_OBJECT
 public:
   explicit VersionChecker(QObject *parent = nullptr);
-  void checkLatest() const;
+  void checkLatest();
 public Q_SLOTS:
   void replyFinished(QNetworkReply *reply);
 Q_SIGNALS:

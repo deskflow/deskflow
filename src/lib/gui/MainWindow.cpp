@@ -145,22 +145,6 @@ MainWindow::MainWindow()
 
   qDebug().noquote() << "active settings path:" << Settings::settingsPath();
 
-  // Force generation of a certificate on the host
-  if (TlsUtility::isEnabled()) {
-    if (Settings::value(Settings::Security::KeySize).toInt() < 2048) {
-      QMessageBox::information(
-          this, kAppName,
-          tr("Your current TLS key is smaller than the minimum allowed size, A new key 2048-bit key will be generated.")
-      );
-      Settings::setValue(Settings::Security::KeySize, 2048);
-    }
-    if (!TlsUtility::isCertValid()) {
-      generateCertificate();
-    } else {
-      m_fingerprint = {QCryptographicHash::Sha256, TlsUtility::certFingerprint()};
-    }
-  }
-
   applyConfig();
   m_statusBar->setSecurityIcon(TlsUtility::isEnabled());
   restoreWindow();
@@ -506,6 +490,7 @@ void MainWindow::resetCore()
 
 void MainWindow::showMyFingerprint()
 {
+  prepareLocalCertificate();
   FingerprintDialog fingerprintDialog(this, m_fingerprint);
   fingerprintDialog.exec();
 }
@@ -530,9 +515,13 @@ void MainWindow::coreModeToggled(bool checked)
   if (m_coreProcess.isStarted() && m_coreProcess.mode() != mode)
     m_coreProcess.stop();
   m_coreProcess.setMode(mode);
+  if (mode != Settings::CoreMode::None)
+    prepareLocalCertificate();
 
-  Settings::setValue(Settings::Core::CoreMode, mode);
-  Settings::save();
+  if (Settings::value(Settings::Core::CoreMode).toInt() != mode) {
+    Settings::setValue(Settings::Core::CoreMode, mode);
+    Settings::save();
+  }
 
   updateModeControls();
 }
@@ -1043,7 +1032,7 @@ void MainWindow::coreConnectionStateChanged(ConnectionState state)
 
 void MainWindow::updateFingerprintButton()
 {
-  m_statusBar->setBtnFingerprintVisible(TlsUtility::isEnabled() && !m_fingerprint.data.isEmpty());
+  m_statusBar->setBtnFingerprintVisible(TlsUtility::isEnabled());
 }
 
 void MainWindow::hide()
@@ -1232,6 +1221,26 @@ QString MainWindow::trustedFingerprintDatabase() const
 {
   const bool isClient = m_coreProcess.mode() == CoreMode::Client;
   return isClient ? Settings::tlsTrustedServersDb() : Settings::tlsTrustedClientsDb();
+}
+
+void MainWindow::prepareLocalCertificate()
+{
+  if (!m_fingerprint.data.isEmpty())
+    return;
+  if (TlsUtility::isEnabled()) {
+    if (Settings::value(Settings::Security::KeySize).toInt() < 2048) {
+      QMessageBox::information(
+          this, kAppName,
+          tr("Your current TLS key is smaller than the minimum allowed size, A new key 2048-bit key will be generated.")
+      );
+      Settings::setValue(Settings::Security::KeySize, 2048);
+    }
+    if (!TlsUtility::isCertValid()) {
+      generateCertificate();
+    } else {
+      m_fingerprint = {QCryptographicHash::Sha256, TlsUtility::certFingerprint()};
+    }
+  }
 }
 
 bool MainWindow::generateCertificate()

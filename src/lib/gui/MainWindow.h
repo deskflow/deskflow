@@ -158,6 +158,7 @@ private:
    * @return true when successful
    */
   bool generateCertificate();
+  void prepareLocalCertificate();
 
   Fingerprint m_fingerprint;
 
