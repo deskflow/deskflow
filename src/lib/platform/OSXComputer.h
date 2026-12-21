@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <bitset>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -120,6 +121,13 @@ public:
   //! if there are no displays
   static CGPoint parkPointOnEdge(const std::vector<CGRect> &displays, bool dockOnRight, CGPoint fallback);
 
+  //! Whether a raw mouse delta is a warp of unknown size rather than the mouse's own movement, given until when such
+  //! warps are expected
+  static bool isUnknownWarp(
+      int32_t dx, int32_t dy, std::chrono::steady_clock::time_point now,
+      std::chrono::steady_clock::time_point expectedUntil
+  );
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &e) override;
@@ -193,6 +201,8 @@ private:
   CGPoint parkedCursor() const;
   //! Makes the next mouse deltas discount a warp from \p from to the park point
   void expectWarpFrom(CGPoint from);
+  //! Drops mouse deltas too large to be the mouse's own for a while, after a warp of unknown distance
+  void expectUnknownWarps();
   //! Warps the cursor back to the park point and freezes it there, after it moved to \p from
   void pinCursorAtPark(CGPoint from);
 
@@ -298,6 +308,12 @@ private:
   CGPoint m_warpDelta = CGPointZero;
   int m_warpPendingEvents = 0;
   static constexpr int WarpPendingEventLimit = 5;
+  std::chrono::steady_clock::time_point m_unknownWarpsUntil;
+  // larger than a fast move from a mouse in one event, and smaller than a warp left over from a display change while
+  // the mouse was moving
+  static constexpr int UnknownWarpMinimumDistance = 300;
+  static constexpr auto UnknownWarpTime = std::chrono::milliseconds(500);
+
   void *m_screensDidWakeObserver = nullptr; // NSWorkspace observer token, retained
   void *m_screenLockedObserver = nullptr;   // NSDistributedNotificationCenter observer token, retained
 

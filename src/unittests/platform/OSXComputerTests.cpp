@@ -46,6 +46,11 @@ struct FakeCursor
 
 const CGRect builtIn = CGRectMake(0, 0, 1728, 1117);
 
+// the threshold has to fall between these: a fast move from a mouse in one event, and a warp left over from a
+// display change while the mouse was moving
+const int32_t fastMouseDelta = 40;
+const int32_t warpLeftover = 434;
+
 QPointF toQPointF(CGPoint point)
 {
   return {point.x, point.y};
@@ -193,6 +198,33 @@ void OSXComputerTests::parkPointOnEdge_noDisplays_fallback()
   const CGPoint park = OSXComputer::parkPointOnEdge(displays, false, CGPointMake(5, 6));
 
   QCOMPARE(toQPointF(park), QPointF(5, 6));
+}
+
+void OSXComputerTests::isUnknownWarp_largeDeltaWhileExpected_true()
+{
+  const auto now = std::chrono::steady_clock::now();
+
+  const bool warp = OSXComputer::isUnknownWarp(-warpLeftover, 0, now, now + std::chrono::milliseconds(100));
+
+  QVERIFY(warp);
+}
+
+void OSXComputerTests::isUnknownWarp_mouseDeltaWhileExpected_false()
+{
+  const auto now = std::chrono::steady_clock::now();
+
+  const bool warp = OSXComputer::isUnknownWarp(-fastMouseDelta, 0, now, now + std::chrono::milliseconds(100));
+
+  QVERIFY(!warp);
+}
+
+void OSXComputerTests::isUnknownWarp_largeDeltaAfterExpected_false()
+{
+  const auto now = std::chrono::steady_clock::now();
+
+  const bool warp = OSXComputer::isUnknownWarp(-warpLeftover, 0, now, now - std::chrono::milliseconds(1));
+
+  QVERIFY(!warp);
 }
 
 QTEST_MAIN(OSXComputerTests)

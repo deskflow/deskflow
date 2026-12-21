@@ -25,6 +25,9 @@ private Q_SLOTS:
   void parkPointOnEdge_dockOnRight_middleOfBottomEdge();
   void parkPointOnEdge_dockOnRightExternalBelow_externalBottomEdge();
   void parkPointOnEdge_noDisplays_fallback();
+  void isUnknownWarp_largeDeltaWhileExpected_true();
+  void isUnknownWarp_mouseDeltaWhileExpected_false();
+  void isUnknownWarp_largeDeltaAfterExpected_false();
 
 private:
   Log m_log;
