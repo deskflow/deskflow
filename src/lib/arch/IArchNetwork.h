@@ -221,6 +221,17 @@ public:
   {
   }
 
+  //! Force the next poll to report the socket readable
+  /*!
+  Tells pollSocket() to report the socket as readable once, even if the
+  platform does not signal readability again until the receive buffer is
+  fully drained.  Needed by callers that stop reading early to apply
+  backpressure.
+  */
+  virtual void resetPollReadOnSocket(ArchSocket)
+  {
+  }
+
   //! Check error on socket
   /*!
   If the socket \c s is in an error state then throws an appropriate

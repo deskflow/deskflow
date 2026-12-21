@@ -143,6 +143,7 @@ TCPSocket::JobResult SecureSocket::doRead()
       m_inputBuffer.write(buffer, bytesRead);
 
       if (m_inputBuffer.getSize() > s_maxInputBufferSize) {
+        ARCH->resetPollReadOnSocket(getSocket());
         break;
       }
 

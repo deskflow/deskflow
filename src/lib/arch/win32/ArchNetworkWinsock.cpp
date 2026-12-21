@@ -219,6 +219,7 @@ ArchSocket ArchNetworkWinsock::newSocket(AddressFamily family, SocketType type)
   socket->m_refCount = 1;
   socket->m_event = WSACreateEvent_winsock();
   socket->m_pollWrite = true;
+  socket->m_pollRead = false;
   return socket;
 }
 
@@ -341,6 +342,7 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
   socket->m_refCount = 1;
   socket->m_event = WSACreateEvent_winsock();
   socket->m_pollWrite = true;
+  socket->m_pollRead = false;
 
   // copy address if requested
   if (addr != nullptr) {
@@ -375,10 +377,13 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
 
   // prepare sockets and wait list
   bool canWrite = false;
+  bool canRead = false;
+  bool *pollRead = (bool *)alloca((num + 1) * sizeof(bool));
   WSAEVENT *events = (WSAEVENT *)alloca((num + 1) * sizeof(WSAEVENT));
   for (i = 0, n = 0; i < num; ++i) {
     // reset return flags
     pe[i].m_revents = 0;
+    pollRead[i] = false;
 
     // set invalid flag if socket is bogus then go to next socket
     if (pe[i].m_socket == nullptr) {
@@ -390,6 +395,15 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     long socketEvents = 0;
     if ((pe[i].m_events & PollEventMask::In) != 0) {
       socketEvents |= FD_READ | FD_ACCEPT | FD_CLOSE;
+
+      // WSAEventSelect does not re-signal FD_READ while data remains unread,
+      // so a reader that stopped early to apply backpressure asks for one
+      // forced readable notification here.
+      if (pe[i].m_socket->m_pollRead) {
+        pollRead[i] = true;
+        pe[i].m_revents |= PollEventMask::In;
+        canRead = true;
+      }
     }
     if ((pe[i].m_events & PollEventMask::Out) != 0) {
       socketEvents |= FD_WRITE | FD_CONNECT | FD_CLOSE;
@@ -435,8 +449,8 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
 
   // prepare timeout
   DWORD t = (timeout < 0.0) ? INFINITE : (DWORD)(1000.0 * timeout);
-  if (canWrite) {
-    // if we know we can write then don't block
+  if (canWrite || canRead) {
+    // if we know we can read or write then don't block
     t = 0;
   }
 
@@ -455,7 +469,7 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     }
     throwError(getsockerror_winsock());
   }
-  if (result == WSA_WAIT_TIMEOUT && !canWrite) {
+  if (result == WSA_WAIT_TIMEOUT && !canWrite && !canRead) {
     return 0;
   }
   if (result == WSA_WAIT_EVENT_0 + n - 1) {
@@ -469,6 +483,10 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     }
 
     // get events
+    if (pollRead[i]) {
+      pe[i].m_socket->m_pollRead = false;
+      pe[i].m_revents |= PollEventMask::In;
+    }
     WSANETWORKEVENTS info;
     if (WSAEnumNetworkEvents_winsock(pe[i].m_socket->m_socket, pe[i].m_socket->m_event, &info) == SOCKET_ERROR) {
       continue;
@@ -562,6 +580,12 @@ void ArchNetworkWinsock::resetPollWriteOnSocket(ArchSocket s)
 {
   assert(s != nullptr);
   s->m_pollWrite = true;
+}
+
+void ArchNetworkWinsock::resetPollReadOnSocket(ArchSocket s)
+{
+  assert(s != nullptr);
+  s->m_pollRead = true;
 }
 
 void ArchNetworkWinsock::throwErrorOnSocket(ArchSocket s)

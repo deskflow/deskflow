@@ -35,6 +35,7 @@ public:
   int m_refCount;
   WSAEVENT m_event;
   bool m_pollWrite;
+  bool m_pollRead;
 };
 
 class ArchNetAddressImpl
@@ -73,6 +74,7 @@ public:
   size_t readSocket(ArchSocket s, void *buf, size_t len) override;
   size_t writeSocket(ArchSocket s, const void *buf, size_t len) override;
   void resetPollWriteOnSocket(ArchSocket s) override;
+  void resetPollReadOnSocket(ArchSocket s) override;
   void throwErrorOnSocket(ArchSocket) override;
   bool setNoDelayOnSocket(ArchSocket, bool noDelay) override;
   void setKeepAliveOnSocket(ArchSocket, bool keepAlive) override;
