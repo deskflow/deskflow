@@ -219,6 +219,10 @@ private:
   // according to this object or the primary client.
   bool isLockedToComputer() const;
 
+  // Lock the cursor while a full-screen application is active on the primary
+  // computer, and restore the user's previous lock state when it closes.
+  void updateFullscreenLock();
+
   // returns the jump zone of the client
   int32_t getJumpZoneSize(const BaseClientProxy *) const;
 
@@ -469,6 +473,8 @@ private:
 
   // computer locking (former scroll lock)
   bool m_lockedToComputer = false;
+  bool m_fullscreenLockActive = false;
+  bool m_lockStateBeforeFullscreen = false;
   bool m_defaultLockToComputerState = false;
   bool m_disableLockToComputer = false;
   bool m_enableClipboard = true;

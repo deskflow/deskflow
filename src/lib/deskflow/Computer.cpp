@@ -467,4 +467,9 @@ std::string Computer::getSecureInputApp() const
   return m_computer->getSecureInputApp();
 }
 
+bool Computer::isFullscreenWindowActive() const
+{
+  return m_computer->isFullscreenWindowActive();
+}
+
 } // namespace deskflow

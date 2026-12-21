@@ -135,6 +135,15 @@ public:
   */
   virtual std::string getSecureInputApp() const = 0;
 
+  //! Test if a full-screen foreground window is active.
+  //!
+  //! Platforms that can identify a full-screen application should override
+  //! this method. Platforms without that information report false.
+  virtual bool isFullscreenWindowActive() const
+  {
+    return false;
+  }
+
   //@}
   //! @name accessors
   //@{

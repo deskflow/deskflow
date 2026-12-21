@@ -390,6 +390,41 @@ bool Server::isLockedToComputer() const
   return false;
 }
 
+void Server::updateFullscreenLock()
+{
+  // Respect the existing setting that disables all cursor locking. This also
+  // gives users an explicit way to opt out of automatic full-screen locking.
+  if (m_disableLockToComputer) {
+    if (m_fullscreenLockActive) {
+      m_lockedToComputer = m_lockStateBeforeFullscreen;
+      m_fullscreenLockActive = false;
+      m_primaryClient->reconfigure(getActivePrimarySides());
+    }
+    return;
+  }
+
+  const bool fullscreen = m_computer->isFullscreenWindowActive();
+  if (fullscreen == m_fullscreenLockActive) {
+    return;
+  }
+
+  if (fullscreen) {
+    m_lockStateBeforeFullscreen = m_lockedToComputer;
+    m_lockedToComputer = true;
+    m_fullscreenLockActive = true;
+    LOG_INFO("full-screen application detected, locking cursor to current computer");
+  } else {
+    m_lockedToComputer = m_lockStateBeforeFullscreen;
+    m_fullscreenLockActive = false;
+    LOG_INFO(
+        "full-screen application closed, cursor %s current computer",
+        m_lockedToComputer ? "remains locked to" : "unlocked from"
+    );
+  }
+
+  m_primaryClient->reconfigure(getActivePrimarySides());
+}
+
 int32_t Server::getJumpZoneSize(const BaseClientProxy *client) const
 {
   if (client == m_primaryClient) {
@@ -1431,6 +1466,12 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
 
   // enter new state
   if (newState != m_lockedToComputer) {
+    if (m_fullscreenLockActive) {
+      // Keep the cursor locked for the duration of the full-screen session,
+      // but remember the user's choice for when the application closes.
+      m_lockStateBeforeFullscreen = newState;
+      newState = true;
+    }
     m_lockedToComputer = newState;
     std::scoped_lock lock(m_lockWarningMutex);
     m_shownLockWarning = false;
@@ -1618,6 +1659,8 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
 {
   LOG_VERBOSE("onMouseMovePrimary %d,%d", x, y);
 
+  updateFullscreenLock();
+
   // mouse move on primary (server's) computer
   if (m_active != m_primaryClient) {
     // stale event -- we're actually on a secondary computer
@@ -1714,6 +1757,8 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
 void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
 {
   LOG_VERBOSE("mouse move on secondary: %+d,%+d", dx, dy);
+
+  updateFullscreenLock();
 
   // TODO: move this to client side and use a qt setting or cli arg instead of env var.
   const static auto adjustEnv = "DESKFLOW_MOUSE_ADJUSTMENT";

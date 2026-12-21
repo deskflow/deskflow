@@ -218,6 +218,9 @@ public:
   */
   std::string getSecureInputApp() const;
 
+  //! Test if a full-screen foreground window is active on this computer.
+  bool isFullscreenWindowActive() const;
+
   //@}
   //! @name accessors
   //@{

@@ -31,6 +31,8 @@
 #include <Shlobj.h>
 #include <algorithm>
 #include <comutil.h>
+#include <cstdlib>
+#include <iterator>
 #include <string.h>
 
 // suppress warning about GetVersionEx, which is used indirectly in this
@@ -411,6 +413,64 @@ void MSWindowsComputer::setSequenceNumber(uint32_t seqNum)
 bool MSWindowsComputer::isPrimary() const
 {
   return m_isPrimary;
+}
+
+bool MSWindowsComputer::isFullscreenWindowActive() const
+{
+  if (!m_isPrimary || !m_isEnabled) {
+    return false;
+  }
+
+  const HWND foreground = GetForegroundWindow();
+  if (foreground == nullptr || foreground == m_window || !IsWindowVisible(foreground)) {
+    return false;
+  }
+
+  DWORD foregroundProcessId = 0;
+  GetWindowThreadProcessId(foreground, &foregroundProcessId);
+  if (foregroundProcessId == GetCurrentProcessId()) {
+    return false;
+  }
+
+  // A maximized desktop application is still constrained by the work area.
+  // Excluding it also avoids treating an auto-hidden taskbar as full-screen.
+  if ((GetWindowLongPtrW(foreground, GWL_STYLE) & WS_MAXIMIZE) != 0) {
+    return false;
+  }
+
+  // The shell can expose full-monitor windows when the desktop is active.
+  // These are not applications and should not lock the cursor.
+  wchar_t className[64] = {};
+  if (GetClassNameW(foreground, className, static_cast<int>(std::size(className))) > 0) {
+    if (_wcsicmp(className, L"Progman") == 0 || _wcsicmp(className, L"WorkerW") == 0 ||
+        _wcsicmp(className, L"Shell_TrayWnd") == 0) {
+      return false;
+    }
+  }
+
+  const HMONITOR monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+  if (monitor == nullptr) {
+    return false;
+  }
+
+  MONITORINFO monitorInfo{};
+  monitorInfo.cbSize = sizeof(MONITORINFO);
+  RECT windowRect{};
+  if (!GetMonitorInfoW(monitor, &monitorInfo) || !GetWindowRect(foreground, &windowRect)) {
+    return false;
+  }
+
+  // GetWindowRect may differ by a pixel or two because of DPI scaling and
+  // invisible resize borders. Matching the monitor bounds distinguishes
+  // borderless and exclusive full-screen games from maximized windows.
+  constexpr LONG kBoundsTolerance = 2;
+  const auto withinTolerance = [](LONG lhs, LONG rhs) {
+    return std::abs(lhs - rhs) <= kBoundsTolerance;
+  };
+  return withinTolerance(windowRect.left, monitorInfo.rcMonitor.left) &&
+         withinTolerance(windowRect.top, monitorInfo.rcMonitor.top) &&
+         withinTolerance(windowRect.right, monitorInfo.rcMonitor.right) &&
+         withinTolerance(windowRect.bottom, monitorInfo.rcMonitor.bottom);
 }
 
 void *MSWindowsComputer::getEventTarget() const

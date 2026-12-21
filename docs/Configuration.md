@@ -157,6 +157,8 @@ This section contains options used when in server mode it will begin with `[serv
 
  - You can use both the ''switchDelay'' and ''switchDoubleTap'' options at the same time. Deskflow will switch when either requirement is satisfied.
 
+On Windows primary computers, Deskflow automatically locks the cursor to the current computer while a visible foreground window covers an entire monitor. The user's previous lock state is restored when the window leaves full-screen. Set `disableLockToComputer` to `true` to disable this behavior.
+
 ### Computer Settings
 
 Each computer will have a section where its configuration will be stored, if the computer was named "foo" the section will be named `[computer_foo]`
