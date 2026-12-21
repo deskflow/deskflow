@@ -270,7 +270,7 @@ private:
   bool m_isPrimary;
 
   // true if mouse has entered the screen
-  bool m_isOnComputer;
+  std::atomic<bool> m_isOnComputer; // read by the event tap thread
 
   // the display
   CGDirectDisplayID m_displayID;
