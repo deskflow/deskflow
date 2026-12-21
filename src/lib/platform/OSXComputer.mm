@@ -38,6 +38,7 @@
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
 #include <algorithm>
+#include <chrono>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
@@ -72,6 +73,11 @@ static NSWindow *s_parkGuard = nil;
 // set where we leave and enter, since a quick return can overtake a check of it on another thread
 static std::atomic<bool> s_away = false;
 
+// main thread only, where the dock's notifications arrive
+static AXObserverRef s_exposeObserver = nullptr;
+static pid_t s_exposeObserverDock = 0;
+static std::chrono::steady_clock::time_point s_nextExposeEscape;
+
 // Synthetic mouse button and drag events require event numbers on macOS 27 and later.
 static inline bool needsEventNumber()
 {
@@ -84,6 +90,17 @@ static CGPoint liveCursorPosition()
   const CGPoint position = CGEventGetLocation(event);
   CFRelease(event);
   return position;
+}
+
+// below our hid tap, so the client doesn't get it
+static void postLocalEscape(CGEventFlags flags)
+{
+  for (const bool down : {true, false}) {
+    CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
+    CGEventSetFlags(escape, flags);
+    CGEventPost(kCGSessionEventTap, escape);
+    CFRelease(escape);
+  }
 }
 
 static bool rehideCursor(CGDirectDisplayID display)
@@ -235,6 +252,142 @@ static void removeParkGuard()
   });
 }
 
+// the dock has an accessibility element with one of these identifiers while mission control or app exposé is open.
+// undocumented, but nothing documented says whether either is open
+static bool isMissionControlOpen()
+{
+  NSRunningApplication *dock =
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].firstObject;
+  if (dock == nil) {
+    return false;
+  }
+
+  AXUIElementRef element = AXUIElementCreateApplication(dock.processIdentifier);
+  AXUIElementSetMessagingTimeout(element, 0.5);
+  CFTypeRef children = nullptr;
+  AXUIElementCopyAttributeValue(element, kAXChildrenAttribute, &children);
+  CFRelease(element);
+
+  bool open = false;
+  for (id child in (NSArray *)children) {
+    CFTypeRef identifier = nullptr;
+    AXUIElementCopyAttributeValue((AXUIElementRef)child, kAXIdentifierAttribute, &identifier);
+    open = open || [@[ @"mc", @"appexpose" ] containsObject:(id)identifier ?: @""];
+    if (identifier != nullptr) {
+      CFRelease(identifier);
+    }
+  }
+  if (children != nullptr) {
+    CFRelease(children);
+  }
+  return open;
+}
+
+// main thread only
+static void escapeMissionControl(const char *reason)
+{
+  if (!s_away) {
+    return;
+  }
+  // it takes a moment to close, and an escape after that would reach an app
+  s_nextExposeEscape = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  LOG_DEBUG("closing mission control, reason: '%s'", reason);
+  postLocalEscape(0);
+}
+
+// macOS refuses every hide while mission control or app exposé is open, whether from a hot corner, the keyboard or the
+// trackpad. called on the event tap thread, which mustn't wait on the dock
+static void closeMissionControl()
+{
+  static std::atomic<bool> s_checking = false;
+  if (s_checking.exchange(true)) {
+    return;
+  }
+
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const bool open = isMissionControlOpen();
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (open && std::chrono::steady_clock::now() >= s_nextExposeEscape) {
+        escapeMissionControl("keeps the cursor visible");
+      }
+      s_checking = false;
+    });
+  });
+}
+
+// escape is ignored until mission control or app exposé has finished opening, and the dock's accessibility element
+// posts these undocumented notifications then, and once it has closed, when the cursor can be hidden again
+static void onExposeNotification(AXObserverRef, AXUIElementRef, CFStringRef notification, void *)
+{
+  if (!s_away) {
+    return;
+  }
+  if (!CFEqual(notification, CFSTR("AXExposeExit"))) {
+    escapeMissionControl("finished opening");
+    return;
+  }
+  setBlankCursor();
+  // the display is ignored. if this fails, onMouseMove sees the cursor visible and keeps trying
+  const bool hidden = rehideCursor(kCGDirectMainDisplay);
+  LOG_DEBUG("mission control closed, re-hid cursor: %d", hidden);
+}
+
+// main thread only
+static void stopExposeObserver()
+{
+  if (s_exposeObserver != nullptr) {
+    CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(s_exposeObserver), kCFRunLoopCommonModes);
+    CFRelease(s_exposeObserver);
+    s_exposeObserver = nullptr;
+    s_exposeObserverDock = 0;
+  }
+}
+
+// main thread only. the observer belongs to the dock's process, so it goes quiet if the dock restarts, and macOS
+// doesn't report the dock's launch
+static void startExposeObserver()
+{
+  NSRunningApplication *dock =
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].firstObject;
+  if (dock == nil || dock.processIdentifier == s_exposeObserverDock) {
+    return;
+  }
+  stopExposeObserver();
+
+  AXObserverRef observer = nullptr;
+  if (AXObserverCreate(dock.processIdentifier, onExposeNotification, &observer) != kAXErrorSuccess) {
+    return;
+  }
+  AXUIElementRef element = AXUIElementCreateApplication(dock.processIdentifier);
+  bool watching = false;
+  for (CFStringRef name : {CFSTR("AXExposeShowAllWindows"), CFSTR("AXExposeShowFrontWindows"), CFSTR("AXExposeExit")}) {
+    watching = AXObserverAddNotification(observer, element, name, nullptr) == kAXErrorSuccess || watching;
+  }
+  CFRelease(element);
+  if (!watching) {
+    CFRelease(observer);
+    return;
+  }
+  s_exposeObserver = observer;
+  s_exposeObserverDock = dock.processIdentifier;
+  CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(s_exposeObserver), kCFRunLoopCommonModes);
+  LOG_DEBUG("watching the dock for mission control");
+}
+
+static void watchMissionControl()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    startExposeObserver();
+  });
+}
+
+static void unwatchMissionControl()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    stopExposeObserver();
+  });
+}
+
 static void hideCursorShields()
 {
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -356,6 +509,9 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
                                                                     object:nil
                                                                      queue:nil
                                                                 usingBlock:recapture] retain];
+    if (m_isPrimary) {
+      watchMissionControl();
+    }
 
     // create thread for monitoring system power state.
     *m_pmThreadReady = false;
@@ -366,6 +522,7 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
   } catch (...) {
     m_events->removeHandler(EventTypes::OsxComputerConfirmSleep, getEventTarget());
     removeRecaptureObservers();
+    unwatchMissionControl();
     if (m_switchEventHandlerRef != 0) {
       RemoveEventHandler(m_switchEventHandlerRef);
     }
@@ -414,6 +571,7 @@ OSXComputer::~OSXComputer()
 
   m_events->removeHandler(EventTypes::OsxComputerConfirmSleep, getEventTarget());
   removeRecaptureObservers();
+  unwatchMissionControl();
 
   RemoveEventHandler(m_switchEventHandlerRef);
 
@@ -1040,16 +1198,10 @@ void OSXComputer::leave()
   const CGPoint park = updateParkedCursor();
 
   // the client gets the Command release, so an open app switcher would stay up and keep the cursor visible. it can't
-  // be open without Command held, which also covers a release the tap missed. cancelled below our hid tap, so the
-  // client doesn't get the escape
+  // be open without Command held, which also covers a release the tap missed
   const bool commandHeld = (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & kCGEventFlagMaskCommand) != 0;
   if (m_appSwitcherOpen.exchange(false) && commandHeld) {
-    for (const bool down : {true, false}) {
-      CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
-      CGEventSetFlags(escape, kCGEventFlagMaskCommand);
-      CGEventPost(kCGSessionEventTap, escape);
-      CFRelease(escape);
-    }
+    postLocalEscape(kCGEventFlagMaskCommand);
     LOG_DEBUG("closing app switcher");
   }
 
@@ -1084,6 +1236,10 @@ void OSXComputer::leave()
   showCursorShields();
   placeParkGuard(park); // in case the dock moved since, for the next leave
   m_rehideAttempts = 1;
+
+  // escape works if it has finished opening. if it's still opening, the dock tells us when it has
+  watchMissionControl();
+  closeMissionControl();
 }
 
 bool OSXComputer::setClipboard(ClipboardID, const IClipboard *src)
@@ -1341,6 +1497,7 @@ bool OSXComputer::onMouseMove(CGEventRef event)
         m_rehideAttempts = 0;
       } else {
         m_rehideAttempts++;
+        closeMissionControl();
       }
     }
 
