@@ -1,13 +1,12 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
 #include "platform/OSXClipboardAnyTextConverter.h"
-
-#include <algorithm>
 
 //
 // OSXClipboardAnyTextConverter
@@ -30,31 +29,41 @@ std::string OSXClipboardAnyTextConverter::toIClipboard(const std::string &data) 
   return convertLinefeedToUnix(doToIClipboard(data));
 }
 
-static bool isLF(char ch)
-{
-  return (ch == '\n');
-}
-
-static bool isCR(char ch)
-{
-  return (ch == '\r');
-}
-
 std::string OSXClipboardAnyTextConverter::convertLinefeedToMacOS(const std::string &src)
 {
   // note -- we assume src is a valid UTF-8 string
-  std::string copy = src;
-
-  std::replace_if(copy.begin(), copy.end(), isLF, '\r');
-
-  return copy;
+  std::string dst;
+  dst.reserve(src.size());
+  for (std::size_t i = 0; i < src.size(); ++i) {
+    if (src[i] == '\r') {
+      dst += '\r';
+      if (i + 1 < src.size() && src[i + 1] == '\n') {
+        ++i;
+      }
+    } else if (src[i] == '\n') {
+      dst += '\r';
+    } else {
+      dst += src[i];
+    }
+  }
+  return dst;
 }
 
 std::string OSXClipboardAnyTextConverter::convertLinefeedToUnix(const std::string &src)
 {
-  std::string copy = src;
-
-  std::replace_if(copy.begin(), copy.end(), isCR, '\n');
-
-  return copy;
+  std::string dst;
+  dst.reserve(src.size());
+  for (std::size_t i = 0; i < src.size(); ++i) {
+    if (src[i] == '\r') {
+      dst += '\n';
+      if (i + 1 < src.size() && src[i + 1] == '\n') {
+        ++i;
+      }
+    } else if (src[i] == '\n') {
+      dst += '\n';
+    } else {
+      dst += src[i];
+    }
+  }
+  return dst;
 }

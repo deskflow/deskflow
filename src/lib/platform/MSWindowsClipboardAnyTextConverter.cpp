@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -62,60 +63,40 @@ std::string MSWindowsClipboardAnyTextConverter::toIClipboard(HANDLE data) const
 std::string MSWindowsClipboardAnyTextConverter::convertLinefeedToWin32(const std::string &src) const
 {
   // note -- we assume src is a valid UTF-8 string
-
-  // count newlines in string
-  uint32_t numNewlines = 0;
-  uint32_t n = (uint32_t)src.size();
-  for (const char *scan = src.c_str(); n > 0; ++scan, --n) {
-    if (*scan == '\n') {
-      ++numNewlines;
-    }
-  }
-  if (numNewlines == 0) {
-    return src;
-  }
-
-  // allocate new string
   std::string dst;
-  dst.reserve(src.size() + numNewlines);
-
-  // copy string, converting newlines
-  n = (uint32_t)src.size();
-  for (const char *scan = src.c_str(); n > 0; ++scan, --n) {
-    if (scan[0] == '\n') {
+  dst.reserve(src.size());
+  for (std::size_t i = 0; i < src.size(); ++i) {
+    if (src[i] == '\r') {
       dst += '\r';
+      dst += '\n';
+      if (i + 1 < src.size() && src[i + 1] == '\n') {
+        ++i;
+      }
+    } else if (src[i] == '\n') {
+      dst += '\r';
+      dst += '\n';
+    } else {
+      dst += src[i];
     }
-    dst += scan[0];
   }
-
   return dst;
 }
 
 std::string MSWindowsClipboardAnyTextConverter::convertLinefeedToUnix(const std::string &src) const
 {
-  // count newlines in string
-  uint32_t numNewlines = 0;
-  uint32_t n = (uint32_t)src.size();
-  for (const char *scan = src.c_str(); n > 0; ++scan, --n) {
-    if (scan[0] == '\r' && scan[1] == '\n') {
-      ++numNewlines;
-    }
-  }
-  if (numNewlines == 0) {
-    return src;
-  }
-
-  // allocate new string
   std::string dst;
   dst.reserve(src.size());
-
-  // copy string, converting newlines
-  n = (uint32_t)src.size();
-  for (const char *scan = src.c_str(); n > 0; ++scan, --n) {
-    if (scan[0] != '\r' || scan[1] != '\n') {
-      dst += scan[0];
+  for (std::size_t i = 0; i < src.size(); ++i) {
+    if (src[i] == '\r') {
+      dst += '\n';
+      if (i + 1 < src.size() && src[i + 1] == '\n') {
+        ++i;
+      }
+    } else if (src[i] == '\n') {
+      dst += '\n';
+    } else {
+      dst += src[i];
     }
   }
-
   return dst;
 }
