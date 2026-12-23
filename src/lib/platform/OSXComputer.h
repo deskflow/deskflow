@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -19,9 +19,13 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
+#include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -97,6 +101,33 @@ public:
 
   void waitForCarbonLoop() const;
 
+  //! Whether the Command-Tab app switcher is open after a local input event, given whether it was before
+  static bool appSwitcherOpenAfter(bool open, CGEventType type, CGKeyCode key, CGEventFlags flags);
+
+  //! The calls a re-hide makes, passed in so tests can count hides the way macOS does
+  struct CursorHideDeps
+  {
+    std::function<void()> show;
+    std::function<void()> hide;
+    std::function<bool()> isVisible;
+    std::function<bool()> isAway;
+  };
+
+  //! Hides the cursor again if macOS showed it, and returns whether it's hidden. Shows it instead if a return came
+  //! first
+  static bool rehideCursorWith(const CursorHideDeps &deps);
+
+  //! The middle of the rightmost right edge, or of the lowest bottom edge if the Dock is on the right. \p fallback
+  //! if there are no displays
+  static CGPoint parkPointOnEdge(const std::vector<CGRect> &displays, bool dockOnRight, CGPoint fallback);
+
+  //! Whether a raw mouse delta is a warp of unknown size rather than the mouse's own movement, given until when such
+  //! warps are expected
+  static bool isUnknownWarp(
+      int32_t dx, int32_t dy, std::chrono::steady_clock::time_point now,
+      std::chrono::steady_clock::time_point expectedUntil
+  );
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &e) override;
@@ -157,6 +188,23 @@ private:
   void handlePowerChangeRequest(natural_t messageType, void *messageArgument);
 
   void handleConfirmSleep(const Event &event);
+
+  //! Redoes the cursor capture from leave() if the cursor is away, after macOS undid it
+  void recaptureCursor();
+  //! Stops recapturing on screen lock and display wake
+  void removeRecaptureObservers();
+  //! Where the cursor waits while away: mid-edge of the outermost display, on an edge without the Dock
+  CGPoint parkPoint() const;
+  //! Chooses the park point again and returns it
+  CGPoint updateParkedCursor();
+  //! The park point in use. Safe to call from any thread
+  CGPoint parkedCursor() const;
+  //! Makes the next mouse deltas discount a warp from \p from to the park point
+  void expectWarpFrom(CGPoint from);
+  //! Drops mouse deltas too large to be the mouse's own for a while, after a warp of unknown distance
+  void expectUnknownWarps();
+  //! Warps the cursor back to the park point and freezes it there, after it moved to \p from
+  void pinCursorAtPark(CGPoint from);
 
   bool checkAXPermissions();
 
@@ -222,7 +270,7 @@ private:
   bool m_isPrimary;
 
   // true if mouse has entered the screen
-  bool m_isOnComputer;
+  std::atomic<bool> m_isOnComputer; // read by the event tap thread
 
   // the display
   CGDirectDisplayID m_displayID;
@@ -251,6 +299,23 @@ private:
   std::vector<MouseButtonEventMapType> MouseButtonEventMap;
 
   bool m_cursorHidden;
+  std::atomic<bool> m_appSwitcherOpen = false; // written by the event tap thread, read in leave()
+  std::atomic<int> m_rehideAttempts = 0;
+
+  // the event tap thread uses these too. never held during a call to macOS, which could stall the tap
+  mutable std::mutex m_parkMutex;
+  CGPoint m_parkedCursor = CGPointZero;
+  CGPoint m_warpDelta = CGPointZero;
+  int m_warpPendingEvents = 0;
+  static constexpr int WarpPendingEventLimit = 5;
+  std::chrono::steady_clock::time_point m_unknownWarpsUntil;
+  // larger than a fast move from a mouse in one event, and smaller than a warp left over from a display change while
+  // the mouse was moving
+  static constexpr int UnknownWarpMinimumDistance = 300;
+  static constexpr auto UnknownWarpTime = std::chrono::milliseconds(500);
+
+  void *m_screensDidWakeObserver = nullptr; // NSWorkspace observer token, retained
+  void *m_screenLockedObserver = nullptr;   // NSDistributedNotificationCenter observer token, retained
 
   // keyboard stuff
   OSXKeyState *m_keyState;

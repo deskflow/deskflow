@@ -33,13 +33,18 @@
 #include "platform/OSXPasteboardPeeker.h"
 #include "platform/OSXScreenSaver.h"
 
+#include <AppKit/AppKit.h>
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
+#include <algorithm>
+#include <chrono>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
 #include <math.h>
+#include <utility>
+#include <vector>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -61,10 +66,352 @@ enum
 
 static const double kCarbonLoopWaitTimeout = 10.0;
 
+// only use these on the main thread: macOS requires that for windows and cursors, and there's no lock
+static NSMutableArray<NSWindow *> *s_cursorShields = nil;
+static NSCursor *s_blankCursor = nil;
+static NSWindow *s_parkGuard = nil;
+static bool s_shieldsWanted = false; // there may be none even so, if we leave while the displays sleep
+
+// set where we leave and enter, since a quick return can overtake a check of it on another thread
+static std::atomic<bool> s_away = false;
+
+// main thread only, where the dock's notifications arrive
+static AXObserverRef s_exposeObserver = nullptr;
+static pid_t s_exposeObserverDock = 0;
+static std::chrono::steady_clock::time_point s_nextExposeEscape;
+
 // Synthetic mouse button and drag events require event numbers on macOS 27 and later.
 static inline bool needsEventNumber()
 {
   return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27;
+}
+
+static CGPoint liveCursorPosition()
+{
+  CGEventRef event = CGEventCreate(nullptr);
+  const CGPoint position = CGEventGetLocation(event);
+  CFRelease(event);
+  return position;
+}
+
+// below our hid tap, so the client doesn't get it
+static void postLocalEscape(CGEventFlags flags)
+{
+  for (const bool down : {true, false}) {
+    CGEventRef escape = CGEventCreateKeyboardEvent(nullptr, kVK_Escape, down);
+    CGEventSetFlags(escape, flags);
+    CGEventPost(kCGSessionEventTap, escape);
+    CFRelease(escape);
+  }
+}
+
+static bool rehideCursor(CGDirectDisplayID display)
+{
+  return OSXComputer::rehideCursorWith(
+      {.show = [display] { CGDisplayShowCursor(display); },
+       .hide = [display] { CGDisplayHideCursor(display); },
+       .isVisible = [] { return CGCursorIsVisible() != 0; },
+       .isAway = [] { return s_away.load(); }}
+  );
+}
+
+static std::vector<CGRect> activeDisplayBounds()
+{
+  uint32_t count = 0;
+  CGDirectDisplayID displays[16];
+  if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess) {
+    return {};
+  }
+  std::vector<CGRect> bounds;
+  bounds.reserve(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    bounds.push_back(CGDisplayBounds(displays[i]));
+  }
+  return bounds;
+}
+
+// must be called on the main thread
+static void setBlankCursor()
+{
+  if (s_blankCursor == nil) {
+    NSImage *blank = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+    s_blankCursor = [[NSCursor alloc] initWithImage:blank hotSpot:NSZeroPoint];
+    [blank release];
+  }
+  [s_blankCursor set];
+}
+
+// before the park warp, so the cursor is already blank when it lands at the park point
+static void setBlankCursorNow()
+{
+  if (NSThread.isMainThread) {
+    setBlankCursor();
+  } else {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      setBlankCursor();
+    });
+  }
+}
+
+// from the event tap thread, which mustn't wait on the main thread
+static void setBlankCursorLater()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    setBlankCursor();
+  });
+}
+
+// cocoa's y is up from the bottom of the primary display
+static NSRect cocoaRect(CGRect rect)
+{
+  const CGFloat primaryHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
+  return NSMakeRect(rect.origin.x, primaryHeight - CGRectGetMaxY(rect), rect.size.width, rect.size.height);
+}
+
+static NSWindow *newMouseBlockingWindow(NSRect frame)
+{
+  NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+                                                 styleMask:NSWindowStyleMaskBorderless
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+  window.releasedWhenClosed = NO;
+  window.opaque = NO;
+  window.backgroundColor = NSColor.clearColor;
+  window.hasShadow = NO;
+  window.ignoresMouseEvents = NO; // or the transparent window would pass the mouse through
+  window.level = NSScreenSaverWindowLevel;
+  window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary |
+                              NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
+  [window setFrame:frame display:NO];
+  [window orderFrontRegardless];
+  return window;
+}
+
+static void removeCursorShields()
+{
+  for (NSWindow *shield in s_cursorShields) {
+    [shield orderOut:nil];
+  }
+  [s_cursorShields removeAllObjects];
+}
+
+// above everything, dock included, so nothing under the cursor gets hover and the dock can't keep it visible
+static void showCursorShields()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    s_shieldsWanted = true;
+    if (s_cursorShields == nil) {
+      s_cursorShields = [[NSMutableArray alloc] init];
+    }
+    // not from NSScreen, which may lag behind a display change
+    const auto displays = activeDisplayBounds();
+    // none are active while they sleep, and the old shields are still right if they wake unchanged
+    if (!displays.empty()) {
+      removeCursorShields();
+    }
+    for (const CGRect &bounds : displays) {
+      NSWindow *shield = newMouseBlockingWindow(cocoaRect(bounds));
+      [s_cursorShields addObject:shield];
+      [shield release];
+    }
+
+    // a blank image rather than a hide, since the dock can refuse the hide
+    setBlankCursor();
+    LOG_DEBUG("cursor shield shown on displays: %lu", (unsigned long)s_cursorShields.count);
+  });
+}
+
+static bool isDockOnRight()
+{
+  CFPropertyListRef orientation = CFPreferencesCopyAppValue(CFSTR("orientation"), CFSTR("com.apple.dock"));
+  if (orientation == nullptr) {
+    return false;
+  }
+  const bool onRight = CFEqual(orientation, CFSTR("right"));
+  CFRelease(orientation);
+  return onRight;
+}
+
+static CGPoint parkPointOffScreenEdge(CGPoint fallback)
+{
+  return OSXComputer::parkPointOnEdge(activeDisplayBounds(), isDockOnRight(), fallback);
+}
+
+// takes the mouse at the park point, so the app there isn't told that the cursor arrived. the shields are ordered in
+// too late to stop that. costs a 1x2 point dead spot on the edge while on this computer
+static void placeParkGuard(CGPoint park)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    const NSRect frame = cocoaRect(CGRectMake(park.x, park.y - 1, 1, 2));
+    if (s_parkGuard != nil && NSEqualRects(s_parkGuard.frame, frame)) {
+      return;
+    }
+    if (s_parkGuard == nil) {
+      s_parkGuard = newMouseBlockingWindow(frame);
+    } else {
+      [s_parkGuard setFrame:frame display:NO];
+      [s_parkGuard orderFrontRegardless];
+    }
+    LOG_DEBUG("park guard at: %.0f,%.0f", park.x, park.y);
+  });
+}
+
+static void removeParkGuard()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [s_parkGuard orderOut:nil];
+    [s_parkGuard release];
+    s_parkGuard = nil;
+  });
+}
+
+// the dock has an accessibility element with one of these identifiers while mission control or app exposé is open.
+// undocumented, but nothing documented says whether either is open
+static bool isMissionControlOpen()
+{
+  NSRunningApplication *dock =
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].firstObject;
+  if (dock == nil) {
+    return false;
+  }
+
+  AXUIElementRef element = AXUIElementCreateApplication(dock.processIdentifier);
+  AXUIElementSetMessagingTimeout(element, 0.5);
+  CFTypeRef children = nullptr;
+  AXUIElementCopyAttributeValue(element, kAXChildrenAttribute, &children);
+  CFRelease(element);
+
+  bool open = false;
+  for (id child in (NSArray *)children) {
+    CFTypeRef identifier = nullptr;
+    AXUIElementCopyAttributeValue((AXUIElementRef)child, kAXIdentifierAttribute, &identifier);
+    open = open || [@[ @"mc", @"appexpose" ] containsObject:(id)identifier ?: @""];
+    if (identifier != nullptr) {
+      CFRelease(identifier);
+    }
+  }
+  if (children != nullptr) {
+    CFRelease(children);
+  }
+  return open;
+}
+
+// main thread only
+static void escapeMissionControl(const char *reason)
+{
+  if (!s_away) {
+    return;
+  }
+  // it takes a moment to close, and an escape after that would reach an app
+  s_nextExposeEscape = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  LOG_DEBUG("closing mission control, reason: '%s'", reason);
+  postLocalEscape(0);
+}
+
+// macOS refuses every hide while mission control or app exposé is open, whether from a hot corner, the keyboard or the
+// trackpad. called on the event tap thread, which mustn't wait on the dock
+static void closeMissionControl()
+{
+  static std::atomic<bool> s_checking = false;
+  if (s_checking.exchange(true)) {
+    return;
+  }
+
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    const bool open = isMissionControlOpen();
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (open && std::chrono::steady_clock::now() >= s_nextExposeEscape) {
+        escapeMissionControl("keeps the cursor visible");
+      }
+      s_checking = false;
+    });
+  });
+}
+
+// escape is ignored until mission control or app exposé has finished opening, and the dock's accessibility element
+// posts these undocumented notifications then, and once it has closed, when the cursor can be hidden again
+static void onExposeNotification(AXObserverRef, AXUIElementRef, CFStringRef notification, void *)
+{
+  if (!s_away) {
+    return;
+  }
+  if (!CFEqual(notification, CFSTR("AXExposeExit"))) {
+    escapeMissionControl("finished opening");
+    return;
+  }
+  setBlankCursor();
+  // the display is ignored. if this fails, onMouseMove sees the cursor visible and keeps trying
+  const bool hidden = rehideCursor(kCGDirectMainDisplay);
+  LOG_DEBUG("mission control closed, re-hid cursor: %d", hidden);
+}
+
+// main thread only
+static void stopExposeObserver()
+{
+  if (s_exposeObserver != nullptr) {
+    CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(s_exposeObserver), kCFRunLoopCommonModes);
+    CFRelease(s_exposeObserver);
+    s_exposeObserver = nullptr;
+    s_exposeObserverDock = 0;
+  }
+}
+
+// main thread only. the observer belongs to the dock's process, so it goes quiet if the dock restarts, and macOS
+// doesn't report the dock's launch
+static void startExposeObserver()
+{
+  NSRunningApplication *dock =
+      [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].firstObject;
+  if (dock == nil || dock.processIdentifier == s_exposeObserverDock) {
+    return;
+  }
+  stopExposeObserver();
+
+  AXObserverRef observer = nullptr;
+  if (AXObserverCreate(dock.processIdentifier, onExposeNotification, &observer) != kAXErrorSuccess) {
+    return;
+  }
+  AXUIElementRef element = AXUIElementCreateApplication(dock.processIdentifier);
+  bool watching = false;
+  for (CFStringRef name : {CFSTR("AXExposeShowAllWindows"), CFSTR("AXExposeShowFrontWindows"), CFSTR("AXExposeExit")}) {
+    watching = AXObserverAddNotification(observer, element, name, nullptr) == kAXErrorSuccess || watching;
+  }
+  CFRelease(element);
+  if (!watching) {
+    CFRelease(observer);
+    return;
+  }
+  s_exposeObserver = observer;
+  s_exposeObserverDock = dock.processIdentifier;
+  CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(s_exposeObserver), kCFRunLoopCommonModes);
+  LOG_DEBUG("watching the dock for mission control");
+}
+
+static void watchMissionControl()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    startExposeObserver();
+  });
+}
+
+static void unwatchMissionControl()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    stopExposeObserver();
+  });
+}
+
+static void hideCursorShields()
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    const bool wereWanted = std::exchange(s_shieldsWanted, false);
+    removeCursorShields();
+
+    // undo the blank image, since not every window under the cursor sets its own when it moves
+    if (wereWanted) {
+      [NSCursor.arrowCursor set];
+    }
+  });
 }
 
 int getSecureInputEventPID();
@@ -156,6 +503,29 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
       handleConfirmSleep(e);
     });
 
+    // a display change can remove the park point. locking the screen and waking the displays show the cursor again,
+    // and the drift check in onMouseMove can't see it move, since its reported position stays parked
+    m_events->addHandler(EventTypes::OsxComputerRecaptureCursor, getEventTarget(), [this](const auto &) {
+      recaptureCursor();
+    });
+    void (^recapture)(NSNotification *) = ^(NSNotification *notification) {
+      LOG_DEBUG("recapture after: '%s'", notification.name.UTF8String);
+      m_events->addEvent(Event(EventTypes::OsxComputerRecaptureCursor, getEventTarget()));
+    };
+    m_screensDidWakeObserver =
+        [[NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceScreensDidWakeNotification
+                                                                     object:nil
+                                                                      queue:nil
+                                                                 usingBlock:recapture] retain];
+    m_screenLockedObserver =
+        [[NSDistributedNotificationCenter.defaultCenter addObserverForName:@"com.apple.screenIsLocked"
+                                                                    object:nil
+                                                                     queue:nil
+                                                                usingBlock:recapture] retain];
+    if (m_isPrimary) {
+      watchMissionControl();
+    }
+
     // create thread for monitoring system power state.
     *m_pmThreadReady = false;
     m_carbonLoopMutex = new Mutex();
@@ -164,6 +534,8 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
     m_pmWatchThread = new Thread(new TMethodJob<OSXComputer>(this, &OSXComputer::watchSystemPowerThread));
   } catch (...) {
     m_events->removeHandler(EventTypes::OsxComputerConfirmSleep, getEventTarget());
+    removeRecaptureObservers();
+    unwatchMissionControl();
     if (m_switchEventHandlerRef != 0) {
       RemoveEventHandler(m_switchEventHandlerRef);
     }
@@ -211,6 +583,8 @@ OSXComputer::~OSXComputer()
   delete m_pmMutex;
 
   m_events->removeHandler(EventTypes::OsxComputerConfirmSleep, getEventTarget());
+  removeRecaptureObservers();
+  unwatchMissionControl();
 
   RemoveEventHandler(m_switchEventHandlerRef);
 
@@ -689,6 +1063,10 @@ void OSXComputer::hideCursor()
 
 void OSXComputer::enable()
 {
+  if (m_isPrimary) {
+    placeParkGuard(updateParkedCursor());
+  }
+
   // watch the clipboard
   m_clipboardTimer = m_events->newTimer(1.0, nullptr);
   m_events->addHandler(EventTypes::Timer, m_clipboardTimer, [this](const auto &) { checkClipboards(); });
@@ -748,6 +1126,8 @@ void OSXComputer::enable()
 
 void OSXComputer::disable()
 {
+  removeParkGuard();
+  hideCursorShields();
   showCursor();
 
   // FIXME -- stop watching jump zones, stop capturing input
@@ -790,9 +1170,13 @@ void OSXComputer::disable()
 void OSXComputer::enter()
 {
   m_isOnComputer = true;
+  s_away = false;
   showCursor();
 
   if (m_isPrimary) {
+    hideCursorShields();
+    m_rehideAttempts = 0;
+
     // re-couple the mouse to the cursor, undoing the capture from leave()
     CGAssociateMouseAndMouseCursorPosition(true);
     setZeroSuppressionInterval();
@@ -818,19 +1202,57 @@ bool OSXComputer::canLeave()
 
 void OSXComputer::leave()
 {
-  hideCursor();
-
-  if (m_isPrimary) {
-    avoidHesitatingCursor();
-
-    // capture the mouse: freeze the cursor so no local app sees motion while on
-    // a client (onMouseMove reads raw deltas instead). must follow hideCursor(),
-    // which re-associates. re-coupled in enter()/disable().
-    CGAssociateMouseAndMouseCursorPosition(false);
+  if (!m_isPrimary) {
+    hideCursor();
+    m_isOnComputer = false;
+    return;
   }
 
-  // now off computer
+  const CGPoint park = updateParkedCursor();
+
+  // the client gets the Command release, so an open app switcher would stay up and keep the cursor visible. it can't
+  // be open without Command held, which also covers a release the tap missed
+  const bool commandHeld = (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & kCGEventFlagMaskCommand) != 0;
+  if (m_appSwitcherOpen.exchange(false) && commandHeld) {
+    postLocalEscape(kCGEventFlagMaskCommand);
+    LOG_DEBUG("closing app switcher");
+  }
+
+  const CGPoint exit = liveCursorPosition();
+
+  setBlankCursorNow();
+  expectWarpFrom(exit);
+
+  // away before the warp, so no event reaches an app at the park point: from here the tap sends them all to the
+  // client. hideCursor() re-couples, so it goes first
+  hideCursor();
+  avoidHesitatingCursor();
+  CGAssociateMouseAndMouseCursorPosition(false);
   m_isOnComputer = false;
+  s_away = true;
+
+  // move off the dock before the shield covers it, or the dock stays magnified
+  CGWarpMouseCursorPosition(park);
+
+  // a warp sends no event, and the dock only lets go of the cursor (and unmagnifies) when it sees one leave it.
+  // the park guard takes this move, so no app under the park point sees hover.
+  // posted below our hid tap, so onMouseMove never sees it
+  CGEventRef parkMove = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, park, kCGMouseButtonLeft);
+  CGEventPost(kCGSessionEventTap, parkMove);
+  CFRelease(parkMove);
+
+  LOG_DEBUG(
+      "parking cursor, exit: %.2f,%.2f, park: %.0f,%.0f, warp: %+.2f,%+.2f", exit.x, exit.y, park.x, park.y,
+      park.x - exit.x, park.y - exit.y
+  );
+
+  showCursorShields();
+  placeParkGuard(park); // in case the dock moved since, for the next leave
+  m_rehideAttempts = 1;
+
+  // escape works if it has finished opening. if it's still opening, the dock tells us when it has
+  watchMissionControl();
+  closeMissionControl();
 }
 
 bool OSXComputer::setClipboard(ClipboardID, const IClipboard *src)
@@ -889,6 +1311,65 @@ void OSXComputer::setOptions(const OptionsList &)
 void OSXComputer::setSequenceNumber(uint32_t seqNum)
 {
   m_sequenceNumber = seqNum;
+}
+
+bool OSXComputer::appSwitcherOpenAfter(bool open, CGEventType type, CGKeyCode key, CGEventFlags flags)
+{
+  switch (type) {
+  case kCGEventKeyDown:
+    return (key == kVK_Tab && (flags & kCGEventFlagMaskCommand) != 0) || (open && key != kVK_Escape);
+  case kCGEventFlagsChanged:
+    return open && (flags & kCGEventFlagMaskCommand) != 0;
+  case kCGEventLeftMouseDown:
+  case kCGEventRightMouseDown:
+  case kCGEventOtherMouseDown:
+    return false;
+  default:
+    return open;
+  }
+}
+
+// the show keeps the hide count balanced, so that one show in enter() is enough
+bool OSXComputer::rehideCursorWith(const CursorHideDeps &deps)
+{
+  deps.show();
+  deps.hide();
+
+  // a return can come between the caller's check and the hide, and the one show in enter() may already be spent. an
+  // extra show does nothing once the cursor is visible, but an extra hide would keep it hidden after the return
+  if (!deps.isAway()) {
+    deps.show();
+    LOG_DEBUG("returned while hiding the cursor again, showed it");
+    return true;
+  }
+  return !deps.isVisible();
+}
+
+// if anything shows the cursor here, as the lock screen does, only the tip of the arrow is on screen. mid-edge is clear
+// of hot corners and the menu bar
+CGPoint OSXComputer::parkPointOnEdge(const std::vector<CGRect> &displays, bool dockOnRight, CGPoint fallback)
+{
+  if (displays.empty()) {
+    return fallback;
+  }
+
+  // no display can be beyond the edge chosen, so the cursor can't cross onto one
+  const CGRect edgeDisplay = *std::ranges::max_element(displays, {}, [&](const CGRect &bounds) {
+    return dockOnRight ? CGRectGetMaxY(bounds) : CGRectGetMaxX(bounds);
+  });
+
+  if (dockOnRight) {
+    return CGPointMake(floor(CGRectGetMidX(edgeDisplay)), CGRectGetMaxY(edgeDisplay) - 1);
+  }
+  return CGPointMake(CGRectGetMaxX(edgeDisplay) - 1, floor(CGRectGetMidY(edgeDisplay)));
+}
+
+bool OSXComputer::isUnknownWarp(
+    int32_t dx, int32_t dy, std::chrono::steady_clock::time_point now,
+    std::chrono::steady_clock::time_point expectedUntil
+)
+{
+  return now < expectedUntil && abs(dx) + abs(dy) >= UnknownWarpMinimumDistance;
 }
 
 bool OSXComputer::isPrimary() const
@@ -1017,6 +1498,51 @@ bool OSXComputer::onMouseMove(CGEventRef event)
 
     LOG_VERBOSE("mouse delta %+d,%+d", dx, dy);
 
+    // the capture can be undone by a foreground app, so pin the cursor if it drifts
+    const CGPoint live = liveCursorPosition();
+    if (!CGPointEqualToPoint(live, parkedCursor())) {
+      LOG_DEBUG("cursor drifted while away, pinning: %+f,%+f", live.x, live.y);
+      pinCursorAtPark(live);
+    }
+
+    // the dock refuses the hide in leave(), and keeps refusing for a while after a slow approach. later, the lock
+    // screen shows the cursor, and so does crossing onto another display, while the reported position stays parked
+    if (m_rehideAttempts == 0 && CGCursorIsVisible()) {
+      LOG_DEBUG("cursor shown while away, hiding it again");
+      m_rehideAttempts = 1;
+      setBlankCursorLater();
+    }
+    if (m_rehideAttempts > 0) {
+      if (rehideCursor(m_displayID)) {
+        LOG_DEBUG("re-hid cursor while away, attempts: %d", m_rehideAttempts.load());
+        m_rehideAttempts = 0;
+      } else {
+        m_rehideAttempts++;
+        closeMissionControl();
+      }
+    }
+
+    std::unique_lock lock(m_parkMutex);
+    // usually the first event after the warp carries it, but not always, so only remove it from one that looks like it
+    if (m_warpPendingEvents > 0) {
+      const auto realDx = dx - (int32_t)lround(m_warpDelta.x);
+      const auto realDy = dy - (int32_t)lround(m_warpDelta.y);
+      if (abs(realDx) + abs(realDy) < abs(dx) + abs(dy)) {
+        LOG_DEBUG("removing park warp from mouse delta: %+d,%+d, remaining: %+d,%+d", dx, dy, realDx, realDy);
+        dx = realDx;
+        dy = realDy;
+        m_warpPendingEvents = 0;
+      } else {
+        m_warpPendingEvents--;
+        LOG_DEBUG("mouse delta without park warp: %+d,%+d, events left to wait: %d", dx, dy, m_warpPendingEvents);
+      }
+    }
+    if (isUnknownWarp(dx, dy, std::chrono::steady_clock::now(), m_unknownWarpsUntil)) {
+      LOG_DEBUG("dropping mouse delta that looks like a warp: %+d,%+d", dx, dy);
+      return true;
+    }
+    lock.unlock();
+
     if (dx != 0 || dy != 0) {
       sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(dx, dy));
     }
@@ -1073,6 +1599,9 @@ void OSXComputer::displayReconfigurationCallback(
     LOG_VERBOSE("event: computer changed shape; refreshing dimensions");
     if (!computer->updateComputerShape(displayID, flags)) {
       LOG_ERR("failed to update computer shape during display reconfiguration");
+    } else if (computer->m_isPrimary) {
+      placeParkGuard(computer->parkPoint());
+      computer->m_events->addEvent(Event(EventTypes::OsxComputerRecaptureCursor, computer->getEventTarget()));
     }
   }
 }
@@ -1515,6 +2044,93 @@ void OSXComputer::handleConfirmSleep(const Event &event)
   }
 }
 
+void OSXComputer::removeRecaptureObservers()
+{
+  m_events->removeHandler(EventTypes::OsxComputerRecaptureCursor, getEventTarget());
+  auto remove = [](NSNotificationCenter *center, void *&observer) {
+    if (observer != nullptr) {
+      [center removeObserver:(id)observer];
+      [(id)observer release];
+      observer = nullptr;
+    }
+  };
+  remove(NSWorkspace.sharedWorkspace.notificationCenter, m_screensDidWakeObserver);
+  remove(NSDistributedNotificationCenter.defaultCenter, m_screenLockedObserver);
+}
+
+CGPoint OSXComputer::parkPoint() const
+{
+  // while the displays sleep there's no edge to choose, so keep the last one
+  return parkPointOffScreenEdge(parkedCursor());
+}
+
+CGPoint OSXComputer::updateParkedCursor()
+{
+  const CGPoint park = parkPoint();
+  std::scoped_lock lock(m_parkMutex);
+  m_parkedCursor = park;
+  return park;
+}
+
+CGPoint OSXComputer::parkedCursor() const
+{
+  std::scoped_lock lock(m_parkMutex);
+  return m_parkedCursor;
+}
+
+// one of the next few raw deltas includes the warp distance, which would bounce back onto this computer
+void OSXComputer::expectWarpFrom(CGPoint from)
+{
+  std::scoped_lock lock(m_parkMutex);
+  m_warpDelta = CGPointMake(m_parkedCursor.x - from.x, m_parkedCursor.y - from.y);
+  m_warpPendingEvents = WarpPendingEventLimit;
+}
+
+void OSXComputer::expectUnknownWarps()
+{
+  std::scoped_lock lock(m_parkMutex);
+  m_unknownWarpsUntil = std::chrono::steady_clock::now() + UnknownWarpTime;
+}
+
+// the cursor may have been moved by macOS, or pinned to a park point that's gone, so the warp's delta can differ from
+// the one expected, and a display change can warp several times in a row
+void OSXComputer::pinCursorAtPark(CGPoint from)
+{
+  expectUnknownWarps();
+  const CGPoint park = parkedCursor();
+  CGWarpMouseCursorPosition(park);
+  CGAssociateMouseAndMouseCursorPosition(false);
+  if (!CGPointEqualToPoint(from, park)) {
+    expectWarpFrom(from);
+  }
+}
+
+void OSXComputer::recaptureCursor()
+{
+  if (!m_isPrimary || m_isOnComputer) {
+    return;
+  }
+
+  // while the cursor is frozen, macOS seems to keep a hidden position that follows the mouse, and the next warp's raw
+  // delta starts from there. set before the park point changes, since onMouseMove can then warp first
+  expectUnknownWarps();
+
+  // the old park point may be on a display that's gone, where the cursor can't be pinned
+  updateParkedCursor();
+
+  // macOS also resets the blank cursor image, which the shields set again
+  showCursorShields();
+
+  // if this fails, onMouseMove keeps trying
+  const bool hidden = rehideCursor(m_displayID);
+
+  // also freezes it again, which the lock or wake may have undone
+  const CGPoint live = liveCursorPosition();
+  pinCursorAtPark(live);
+
+  LOG_DEBUG("recaptured cursor while away, was at: %.2f,%.2f, visible: %d", live.x, live.y, !hidden);
+}
+
 bool OSXComputer::checkAXPermissions()
 {
   if (AXIsProcessTrusted()) {
@@ -1677,6 +2293,13 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type
 CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
 {
   OSXComputer *computer = (OSXComputer *)refcon;
+
+  if (computer->m_isOnComputer) {
+    computer->m_appSwitcherOpen = appSwitcherOpenAfter(
+        computer->m_appSwitcherOpen, type, (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode),
+        CGEventGetFlags(event)
+    );
+  }
 
   switch (type) {
   case kCGEventLeftMouseDown:
