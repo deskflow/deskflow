@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/ClipboardTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
@@ -40,6 +41,13 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
     Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
 
     std::string data = m_clipboard[id].m_clipboard.marshall();
+
+    // macOS and Windows have a single clipboard, so the selection clipboard
+    // usually holds the same data as the main one. Skip sending it twice.
+    if (id == kClipboardSelection && data == m_clipboard[kClipboardClipboard].m_clipboard.marshall()) {
+      LOG_INFO("skipped clipboard %d to \"%s\" (same as clipboard %d)", id, getName().c_str(), kClipboardClipboard);
+      return;
+    }
 
     size_t size = data.size();
     LOG_DEBUG("sending clipboard %d to \"%s\"", id, getName().c_str());
