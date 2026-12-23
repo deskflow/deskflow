@@ -20,6 +20,8 @@ private Q_SLOTS:
   void fakePollShift();
   void fakePollChar();
   void fakePollCharWithModifier();
+  void mapKeyFromEvent_kanaKey_data();
+  void mapKeyFromEvent_kanaKey();
 
 private:
   bool isKeyPressed(const OSXKeyState &keyState, KeyButton button);
