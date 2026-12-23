@@ -168,6 +168,8 @@ MainWindow::MainWindow()
 #ifdef Q_OS_MACOS
   // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
   installQuitHandler([this] { return !maybeHideToTray(); });
+  // Launching the app while it is already running shows the window.
+  installReopenHandler([this] { showAndActivate(); });
 #endif
 }
 MainWindow::~MainWindow()
@@ -910,6 +912,11 @@ void MainWindow::handlePeerFingerprint(const QString &fingerprint)
 
 bool MainWindow::maybeHideToTray()
 {
+  // QApplication::quit() runs the macOS quit handler, do not hide for a quit that closeEvent() started.
+  if (m_quitting) {
+    return false;
+  }
+
   if (!Settings::value(Settings::Gui::CloseToTray).toBool()) {
     return false;
   }
@@ -942,7 +949,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
   disconnect(m_logDock->toggleViewAction(), &QAction::toggled, nullptr, nullptr);
 
   event->accept();
+  m_quitting = true;
   QApplication::quit();
+  m_quitting = false;
 }
 
 void MainWindow::showFirstConnectedMessage()
@@ -1048,10 +1057,9 @@ void MainWindow::updateFingerprintButton()
 
 void MainWindow::hide()
 {
+  QMainWindow::hide();
 #ifdef Q_OS_MACOS
   macOSNativeHide();
-#else
-  QMainWindow::hide();
 #endif
   m_actionRestore->setVisible(true);
   m_actionTrayMinimize->setVisible(false);
