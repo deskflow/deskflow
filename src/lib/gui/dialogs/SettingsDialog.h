@@ -9,6 +9,7 @@
 #pragma once
 #include <QDialog>
 
+#include "gui/LoginShortcut.h"
 #include "gui/config/ServerConfig.h"
 
 class SettingsDialogButtonBox;
@@ -23,7 +24,10 @@ class SettingsDialog : public QDialog
 
 public:
   void extracted();
-  SettingsDialog(QWidget *parent, const ServerConfig &serverConfig);
+  SettingsDialog(
+      QWidget *parent, const ServerConfig &serverConfig,
+      const deskflow::gui::LoginShortcut &loginShortcut = deskflow::gui::LoginShortcut::forCurrentUser()
+  );
   ~SettingsDialog() override;
 
 Q_SIGNALS:
@@ -86,5 +90,7 @@ private:
   bool m_interfaceSetOnLoad = false;
   std::unique_ptr<Ui::SettingsDialog> ui;
   const ServerConfig &m_serverConfig;
+  const deskflow::gui::LoginShortcut m_loginShortcut;
+  bool m_startAtLoginOnLoad = false;
   SettingsDialogButtonBox *m_buttonBox = nullptr;
 };

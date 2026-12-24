@@ -33,6 +33,16 @@ Windows will save to the install dir if settings are loaded from there. If not, 
 
 When using settings from the install dir, the service mode will not be available.
 
+### Start Deskflow at Windows sign-in
+
+In **Preferences → General**, select **Start Deskflow when I sign in to Windows** and save.
+It is off by default. This creates `Deskflow.lnk` in the current user's Startup folder and starts the GUI
+with normal permissions after sign-in. It does not start the Windows service or change your core or tray settings.
+Clear the checkbox and save to remove the shortcut. If you use a portable copy, turn it off before moving the
+folder or uninstalling. If the old directory is gone, open `shell:startup` and remove the obsolete `Deskflow.lnk`
+after checking its target. You can then enable the option from the new location. If Windows has disabled the entry
+under **Startup apps**, re-enable it there; Deskflow does not override that choice.
+
 ## Valid GUI Keys
 
 The GUI config file contains several sections.

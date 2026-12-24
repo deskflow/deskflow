@@ -1108,6 +1108,14 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
         <translation>Preferenze</translation>
     </message>
     <message>
+        <source>Start Deskflow when I sign in to Windows</source>
+        <translation>Avvia Deskflow quando accedo a Windows</translation>
+    </message>
+    <message>
+        <source>Could not update Deskflow.lnk in your Windows Startup folder. Check the folder permissions and whether a shortcut from another installation already exists.</source>
+        <translation>Impossibile aggiornare Deskflow.lnk nella cartella Esecuzione automatica di Windows. Controlla i permessi della cartella e verifica se esiste già un collegamento a un’altra installazione.</translation>
+    </message>
+    <message>
         <source>Check for updates on startup</source>
         <translation>Controlla aggiornamenti all&apos;avvio</translation>
     </message>
