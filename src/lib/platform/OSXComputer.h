@@ -10,6 +10,7 @@
 
 #include "deskflow/PlatformComputer.h"
 #include "platform/OSXClipboard.h"
+#include "platform/OSXDisplayGeometry.h"
 #include "platform/OSXPowerManager.h"
 
 #include <Carbon/Carbon.h>
@@ -22,6 +23,7 @@
 #include <bitset>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -232,6 +234,8 @@ private:
   int32_t m_x, m_y;
   int32_t m_w, m_h;
   int32_t m_xCenter, m_yCenter;
+  mutable std::mutex m_displayRectsMutex;
+  std::vector<deskflow::platform::osx::DisplayRect> m_displayRects;
 
   // mouse state
   mutable int32_t m_xCursor, m_yCursor;
