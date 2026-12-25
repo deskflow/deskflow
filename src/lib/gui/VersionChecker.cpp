@@ -9,6 +9,9 @@
 #include "common/Settings.h"
 #include "common/VersionInfo.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -27,10 +30,6 @@ void VersionChecker::checkLatest() const
   const QString url = Settings::value(Settings::Gui::UpdateCheckUrl).toString();
   qDebug("checking for updates at: %s", qPrintable(url));
   auto request = QNetworkRequest(url);
-  auto userAgent = QString("%1 %2 on %3").arg(kAppName, kVersion, QSysInfo::prettyProductName());
-  request.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
-  request.setRawHeader("X-Deskflow-Version", kVersion);
-  request.setRawHeader("X-Deskflow-Language", qPrintable(QLocale::system().name()));
   m_network->get(request);
 }
 
@@ -46,8 +45,18 @@ void VersionChecker::replyFinished(QNetworkReply *reply)
 
   qDebug("version check server success, http status: %d", httpStatus);
 
-  const auto newestVersion = QString(reply->readAll());
+  const auto jarray = QJsonDocument::fromJson(reply->readAll()).array();
   reply->deleteLater();
+
+  QString newestVersion;
+  for (const auto &value : jarray) {
+    QJsonObject obj = value.toObject();
+    if (obj.keys().contains("name")) {
+      newestVersion = obj.value("name").toString().remove('v');
+      break;
+    }
+  }
+
   qDebug("version check response: %s", qPrintable(newestVersion));
 
   if (newestVersion.isEmpty()) {
