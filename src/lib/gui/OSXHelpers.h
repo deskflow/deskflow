@@ -8,7 +8,12 @@
 
 #include <QString>
 
+#include <Availability.h>
 #include <functional>
+
+#if defined(Q_OS_MACOS) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+#define USING_MAC_OS_27_SDK
+#endif
 
 void requestOSXNotificationPermission();
 bool isOSXDevelopmentBuild();
@@ -17,3 +22,10 @@ bool isOSXInterfaceStyleDark();
 void forceAppActive();
 void macOSNativeHide();
 void installQuitHandler(std::function<bool()> shouldQuit);
+
+#ifdef USING_MAC_OS_27_SDK
+class QMenu;
+class QSystemTrayIcon;
+
+void attachTrayMenuOnDemand(QSystemTrayIcon *trayIcon, QMenu *menu);
+#endif

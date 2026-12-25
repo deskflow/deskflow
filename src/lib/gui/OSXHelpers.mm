@@ -17,6 +17,11 @@
 
 #import <QtGlobal>
 
+#ifdef USING_MAC_OS_27_SDK
+#import <QMenu>
+#import <QSystemTrayIcon>
+#endif
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
@@ -24,6 +29,9 @@ namespace {
 std::function<bool()> s_shouldQuit;
 IMP s_originalShouldTerminate = nullptr;
 BOOL s_isSystemShuttingDown = NO;
+#ifdef USING_MAC_OS_27_SDK
+NSStatusBarButton *s_trayButton = nil;
+#endif
 } // namespace
 
 void requestOSXNotificationPermission()
@@ -155,3 +163,39 @@ void installQuitHandler(std::function<bool()> shouldQuit)
                                                                 s_isSystemShuttingDown = YES;
                                                               }];
 }
+
+#ifdef USING_MAC_OS_27_SDK
+void attachTrayMenuOnDemand(QSystemTrayIcon *trayIcon, QMenu *menu)
+{
+  if (@available(macOS 27, *)) {
+    trayIcon->setContextMenu(nullptr);
+
+    QObject::connect(trayIcon, &QSystemTrayIcon::activated, menu, [trayIcon, menu] {
+      if (trayIcon->contextMenu() != nullptr)
+        return;
+
+      for (NSMenuItem *item in menu->toNSMenu().itemArray) {
+        // macOS 27 hides menu item icons unless enabled
+        item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+      }
+      trayIcon->setContextMenu(menu);
+
+      // the click that got us here was taken as a plain button press since no menu was attached,
+      // clicking the status item again opens the now attached menu natively
+      if (!s_trayButton) {
+        // Qt does not expose its status bar objects, need to search for it
+        for (NSWindow *window in NSApp.windows) {
+          NSView *view = window.contentView;
+          while (view && ![view isKindOfClass:[NSStatusBarButton class]])
+            view = view.subviews.firstObject;
+          if ((s_trayButton = (NSStatusBarButton *)view))
+            break;
+        }
+      }
+      [s_trayButton performClick:nil];
+    });
+
+    QObject::connect(menu, &QMenu::aboutToHide, trayIcon, [trayIcon] { trayIcon->setContextMenu(nullptr); });
+  }
+}
+#endif
