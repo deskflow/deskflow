@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
@@ -9,6 +10,8 @@
 #include "common/Settings.h"
 #include "common/VersionInfo.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -27,33 +30,20 @@ void VersionChecker::checkLatest() const
   const QString url = Settings::value(Settings::Gui::UpdateCheckUrl).toString();
   qDebug("checking for updates at: %s", qPrintable(url));
   auto request = QNetworkRequest(url);
-  auto userAgent = QString("%1 %2 on %3").arg(kAppName, kVersion, QSysInfo::prettyProductName());
-  request.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
-  request.setRawHeader("X-Deskflow-Version", kVersion);
-  request.setRawHeader("X-Deskflow-Language", qPrintable(QLocale::system().name()));
   m_network->get(request);
 }
 
 void VersionChecker::replyFinished(QNetworkReply *reply)
 {
-  const auto httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (reply->error() != QNetworkReply::NoError) {
-    qWarning("version check server error: %s", qPrintable(reply->errorString()));
-    qWarning("version check server response: %s", qPrintable(QString(reply->readAll())));
-    qWarning("error checking for updates, http status: %d", httpStatus);
-    return;
-  }
-
-  qDebug("version check server success, http status: %d", httpStatus);
-
-  const auto newestVersion = QString(reply->readAll());
+  const auto newestVersion = QJsonDocument::fromJson(reply->readAll()).object().value("name").toString().remove('v');
   reply->deleteLater();
-  qDebug("version check response: %s", qPrintable(newestVersion));
 
   if (newestVersion.isEmpty()) {
     qWarning() << "version check is response is empty";
     return;
   }
+
+  qDebug("version check response: %s", qPrintable(newestVersion));
 
   if (compareVersions(kVersion, newestVersion) > 0) {
     qWarning().noquote() //
