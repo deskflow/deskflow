@@ -9,6 +9,7 @@
 #include "base/IEventQueue.h"
 #include "deskflow/ProtocolTypes.h"
 
+#include <array>
 #include <cstring>
 
 //
@@ -68,12 +69,29 @@ uint32_t PacketStreamFilter::read(void *buffer, uint32_t n)
 
 void PacketStreamFilter::write(const void *buffer, uint32_t count)
 {
+  // Combine the 4-byte length prefix and small payloads into one contiguous write
+  // so underlying TCP/TLS streams emit a single frame instead of splitting header
+  // and payload across two writes / TLS records.
+  constexpr uint32_t kInlinePayloadLimit = 1024;
+  if (count <= kInlinePayloadLimit) {
+    std::array<uint8_t, 4 + kInlinePayloadLimit> frame;
+    frame[0] = static_cast<uint8_t>((count >> 24) & 0xff);
+    frame[1] = static_cast<uint8_t>((count >> 16) & 0xff);
+    frame[2] = static_cast<uint8_t>((count >> 8) & 0xff);
+    frame[3] = static_cast<uint8_t>(count & 0xff);
+    if (count > 0 && buffer != nullptr) {
+      std::memcpy(frame.data() + 4, buffer, count);
+    }
+    getStream()->write(frame.data(), 4 + count);
+    return;
+  }
+
   // write the length of the payload
   uint8_t length[4];
-  length[0] = (uint8_t)((count >> 24) & 0xff);
-  length[1] = (uint8_t)((count >> 16) & 0xff);
-  length[2] = (uint8_t)((count >> 8) & 0xff);
-  length[3] = (uint8_t)(count & 0xff);
+  length[0] = static_cast<uint8_t>((count >> 24) & 0xff);
+  length[1] = static_cast<uint8_t>((count >> 16) & 0xff);
+  length[2] = static_cast<uint8_t>((count >> 8) & 0xff);
+  length[3] = static_cast<uint8_t>(count & 0xff);
   getStream()->write(length, sizeof(length));
 
   // write the payload

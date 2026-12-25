@@ -137,7 +137,8 @@ uint32_t TCPSocket::read(void *buffer, uint32_t n)
 
 void TCPSocket::write(const void *buffer, uint32_t n)
 {
-  bool wasEmpty;
+  ISocketMultiplexerJob *newMultiplexerJob = nullptr;
+  bool updateJob = false;
   {
     Lock lock(&m_mutex);
 
@@ -153,16 +154,57 @@ void TCPSocket::write(const void *buffer, uint32_t n)
     }
 
     // copy data to the output buffer
-    wasEmpty = (m_outputBuffer.getSize() == 0);
+    const bool wasEmpty = (m_outputBuffer.getSize() == 0);
     m_outputBuffer.write(buffer, n);
 
     // there's data to write
     m_flushed = false;
+
+    if (wasEmpty) {
+      // Optimistic non-blocking direct write fast-path when already connected:
+      // avoids waking SocketMultiplexer and bouncing across threads for every
+      // small input packet when the kernel send buffer has space.
+      if (m_connected) {
+        JobResult writeResult = JobResult::Retry;
+        try {
+          writeResult = doWrite();
+        } catch (ArchNetworkShutdownException &) {
+          onOutputShutdown();
+          sendEvent(EventTypes::StreamOutputShutdown);
+          if (!m_readable && m_inputBuffer.getSize() == 0) {
+            sendEvent(EventTypes::SocketDisconnected);
+            m_connected = false;
+          }
+          writeResult = JobResult::New;
+        } catch (ArchNetworkDisconnectedException &) {
+          onDisconnected();
+          sendEvent(EventTypes::SocketDisconnected);
+          writeResult = JobResult::New;
+        } catch (ArchNetworkException &e) {
+          LOG_WARN("error writing socket: %s", e.what());
+          onDisconnected();
+          sendEvent(EventTypes::StreamOutputError);
+          sendEvent(EventTypes::SocketDisconnected);
+          writeResult = JobResult::New;
+        }
+
+        if (writeResult == JobResult::Break) {
+          updateJob = true;
+          newMultiplexerJob = nullptr;
+        } else if (m_outputBuffer.getSize() > 0 || !m_connected || !m_writable) {
+          updateJob = true;
+          newMultiplexerJob = newJob();
+        }
+      } else {
+        updateJob = true;
+        newMultiplexerJob = newJob();
+      }
+    }
   }
 
-  // make sure we're waiting to write
-  if (wasEmpty) {
-    setJob(newJob());
+  // Only wake SocketMultiplexer if data remains buffered or socket state changed.
+  if (updateJob) {
+    setJob(newMultiplexerJob);
   }
 }
 
