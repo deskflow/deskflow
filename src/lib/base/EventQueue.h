@@ -47,11 +47,14 @@ public:
   void addHandler(EventTypes type, void *target, const EventHandler &handler) override;
   void removeHandler(EventTypes type, void *target) override;
   void removeHandlers(void *target) override;
+  void setCoalescer(EventTypes type, void *target, const EventCoalescer &coalescer) override;
+  void removeCoalescer(EventTypes type, void *target) override;
   void *getSystemTarget() override;
   void waitForReady() const override;
 
 private:
   std::optional<EventHandler> getHandler(EventTypes type, void *target) const;
+  const EventCoalescer *findCoalescerLocked(EventTypes type, void *target) const;
   uint32_t saveEvent(Event &&event);
   Event removeEvent(uint32_t eventID);
   bool hasTimerExpired(Event &event);
@@ -99,6 +102,8 @@ private:
   using EventIDList = std::vector<uint32_t>;
   using TypeHandlerTable = std::map<EventTypes, EventHandler>;
   using HandlerTable = std::map<void *, TypeHandlerTable>;
+  using TypeCoalescerTable = std::map<EventTypes, EventCoalescer>;
+  using CoalescerTable = std::map<void *, TypeCoalescerTable>;
 
   int m_systemTarget = 0;
   mutable std::mutex m_mutex;
@@ -109,6 +114,7 @@ private:
   // saved events
   EventTable m_events;
   EventIDList m_oldEventIDs;
+  std::optional<uint32_t> m_lastQueuedEventID;
 
   // timers
   Stopwatch m_time;
@@ -118,6 +124,7 @@ private:
 
   // event handlers
   HandlerTable m_handlers;
+  CoalescerTable m_coalescers;
 
   Mutex *m_readyMutex = nullptr;
   CondVar<bool> *m_readyCondVar = nullptr;

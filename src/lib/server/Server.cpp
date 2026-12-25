@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <limits>
 
 using namespace deskflow::server;
 
@@ -86,6 +87,27 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
   m_events->addHandler(
       EventTypes::PrimaryComputerMotionOnSecondary, m_primaryClient->getEventTarget(),
       [this](const auto &e) { handleMotionSecondaryEvent(e); }
+  );
+  m_events->setCoalescer(
+      EventTypes::PrimaryComputerMotionOnSecondary, m_primaryClient->getEventTarget(),
+      [](Event &existing, const Event &incoming) -> bool {
+        auto *dst = static_cast<IPlatformComputer::MotionInfo *>(existing.getData());
+        const auto *src = static_cast<const IPlatformComputer::MotionInfo *>(incoming.getData());
+        if (dst == nullptr || src == nullptr) {
+          return false;
+        }
+        // Keep coalesced relative deltas within the 16-bit protocol wire range.
+        const int64_t sumX = static_cast<int64_t>(dst->m_x) + src->m_x;
+        const int64_t sumY = static_cast<int64_t>(dst->m_y) + src->m_y;
+        constexpr int64_t kMinDelta = std::numeric_limits<int16_t>::min();
+        constexpr int64_t kMaxDelta = std::numeric_limits<int16_t>::max();
+        if (sumX < kMinDelta || sumX > kMaxDelta || sumY < kMinDelta || sumY > kMaxDelta) {
+          return false;
+        }
+        dst->m_x = static_cast<int32_t>(sumX);
+        dst->m_y = static_cast<int32_t>(sumY);
+        return true;
+      }
   );
   m_events->addHandler(EventTypes::PrimaryComputerWheel, m_primaryClient->getEventTarget(), [this](const auto &e) {
     handleWheelEvent(e);
@@ -161,6 +183,7 @@ Server::~Server()
   m_events->removeHandler(PrimaryComputerButtonUp, m_inputFilter);
   m_events->removeHandler(PrimaryComputerMotionOnPrimary, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerMotionOnSecondary, m_primaryClient->getEventTarget());
+  m_events->removeCoalescer(PrimaryComputerMotionOnSecondary, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerWheel, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverActivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget());
