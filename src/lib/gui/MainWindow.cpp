@@ -209,10 +209,6 @@ void MainWindow::setupControls()
   ui->btnConfigureServer->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
   ui->btnConfigureClient->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
 
-  if (Settings::value(Settings::Core::LastVersion).toString() != kVersion) {
-    Settings::setValue(Settings::Core::LastVersion, kVersion);
-  }
-
   if (!Settings::value(Settings::Gui::LogExpanded).toBool()) {
     m_logDock->hide();
   }
