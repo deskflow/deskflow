@@ -52,6 +52,12 @@ if(WIN32)
     MSWindowsDebugOutputter.h
     MSWindowsDesks.cpp
     MSWindowsDesks.h
+    MSWindowsTouchpad.cpp
+    MSWindowsTouchpad.h
+    MSWindowsSwipes.cpp
+    MSWindowsSwipes.h
+    MSWindowsTouchpadScroll.cpp
+    MSWindowsTouchpadScroll.h
     MSWindowsEventQueueBuffer.cpp
     MSWindowsEventQueueBuffer.h
     MSWindowsHook.cpp
@@ -190,6 +196,9 @@ endif()
 add_library(platform STATIC ${PLATFORM_SOURCES})
 
 target_link_libraries(platform PUBLIC client ${libs})
+if(WIN32)
+  target_link_libraries(platform PRIVATE windowsapp)
+endif()
 
 if(UNIX)
   target_link_libraries(platform PRIVATE net app)

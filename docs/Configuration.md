@@ -641,3 +641,38 @@ section: links
 		down  = larry
 end
 ```
+
+## Precision touchpad gestures on a Windows server
+
+These options are independent and off by default. They require a Windows
+precision touchpad and a server running with low-level hooks. Clear
+**Don't take foreground window (Windows only)** in Server Configuration.
+Set the desired environment variables in the process that starts the server,
+then restart Deskflow. To disable either option, remove its variable and
+restart. No client installation changes are required.
+
+| Server environment variable | Effect while controlling a remote screen |
+| --- | --- |
+| `DESKFLOW_TOUCHPAD_SCROLL=1` | Convert two-finger motion to vertical or horizontal wheel steps. |
+| `DESKFLOW_MAC_SWIPES=1` | Send the keyboard shortcuts below for three- and four-finger swipes. |
+
+Both options apply to **all remote screens**. Enable swipes only if the
+shortcuts suit every client. The receiving application and its shortcut
+settings determine what each key combination does.
+
+| Swipe | Left | Right | Up | Down |
+| --- | --- | --- | --- | --- |
+| Three fingers | Ctrl+Left | Ctrl+Right | Ctrl+Up | Ctrl+Down |
+| Four fingers | Ctrl+Shift+Tab | Ctrl+Tab | Page Up | Page Down |
+
+Scrolling locks to one axis per gesture and sends a wheel step for each
+1.25 mm of motion. Inertia, pinch zoom and Ctrl-modified touchpad scrolling
+are unsupported. Physical mouse wheel events retain their usual behavior.
+Deskflow skips swipe shortcuts while Shift, Ctrl, Alt or Super is held.
+
+The server checks for Windows touchpad frame and gesture APIs at runtime.
+Swipe support also requires a build with the Windows SDK declarations for
+`TouchpadGesturesController`. Windows routes these swipes to the foreground
+process. While you control a remote screen, Deskflow may briefly reclaim
+focus if another window takes it. A swipe during a focus change can still
+trigger a Windows action.

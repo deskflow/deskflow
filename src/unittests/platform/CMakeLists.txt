@@ -3,6 +3,18 @@
 
 if (WIN32)
   create_test(
+    NAME MSWindowsSwipesTests
+    DEPENDS platform
+    SOURCE MSWindowsSwipesTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
+    NAME MSWindowsTouchpadScrollTests
+    DEPENDS platform
+    SOURCE MSWindowsTouchpadScrollTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
     NAME MSWindowsClipboardTests
     DEPENDS platform
     LIBS base arch

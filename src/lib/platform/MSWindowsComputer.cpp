@@ -27,6 +27,7 @@
 #include "platform/MSWindowsEventQueueBuffer.h"
 #include "platform/MSWindowsKeyState.h"
 #include "platform/MSWindowsScreenSaver.h"
+#include "platform/MSWindowsSwipes.h"
 
 #include <Shlobj.h>
 #include <algorithm>
@@ -892,12 +893,29 @@ bool MSWindowsComputer::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, 
   case DESKFLOW_MSG_KEY:
     return onKey(wParam, lParam);
 
+  case DESKFLOW_MSG_SWIPE: {
+    // Dispatch a complete chord in one queue turn, only while relaying.
+    if (m_isOnComputer || ignore() ||
+        (pollActiveModifiers() & (KeyModifierShift | KeyModifierControl | KeyModifierAlt | KeyModifierSuper)))
+      return true;
+    MSWindowsSwipes::dispatch(
+        static_cast<MSWindowsSwipes::Action>(wParam),
+        [this](unsigned scan) { return isKeyDown(static_cast<KeyButton>(scan)); },
+        [this](unsigned vk, unsigned data) { onKey(MAKEWPARAM(0, vk), data); }
+    );
+    return true;
+  }
+
   case DESKFLOW_MSG_MOUSE_BUTTON:
     return onMouseButton(wParam, lParam);
 
   case DESKFLOW_MSG_MOUSE_MOVE:
     return onMouseMove(static_cast<int32_t>(wParam), static_cast<int32_t>(lParam));
 
+  case DESKFLOW_MSG_TOUCHPAD_SCROLL:
+    if (m_isOnComputer || (pollActiveModifiers() & KeyModifierControl))
+      return true;
+    [[fallthrough]];
   case DESKFLOW_MSG_MOUSE_WHEEL:
     return onMouseWheel(static_cast<int32_t>(lParam), static_cast<int32_t>(wParam));
 

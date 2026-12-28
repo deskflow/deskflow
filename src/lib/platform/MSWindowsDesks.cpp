@@ -20,6 +20,8 @@
 #include "mt/Thread.h"
 #include "platform/MSWindowsComputer.h"
 #include "platform/MSWindowsHook.h"
+#include "platform/MSWindowsTouchpad.h"
+#include "platform/MSWindowsTouchpadScroll.h"
 
 #include <malloc.h>
 
@@ -426,6 +428,13 @@ void MSWindowsDesks::destroyWindow(HWND hwnd) const
 
 LRESULT CALLBACK MSWindowsDesks::primaryDeskProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
+  auto *scroll = reinterpret_cast<MSWindowsTouchpadScroll *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (scroll && msg == WM_MOUSEACTIVATE)
+    return MA_NOACTIVATE;
+  if (scroll && msg == WM_POINTERACTIVATE)
+    return PA_NOACTIVATE;
+  if (scroll && scroll->handle(msg, wParam))
+    return 0;
   return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
@@ -676,7 +685,16 @@ void MSWindowsDesks::deskThread(const void *vdesk)
     m_deskReady.broadcast();
   }
 
+  MSWindowsTouchpad touchpad;
   while (GetMessage(&msg, nullptr, 0, 0)) {
+    // WinRT controller windows and thread commands can use overlapping message IDs.
+    if (msg.hwnd && touchpad.active()) {
+      if (!touchpad.handle(msg)) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+      }
+      continue;
+    }
     switch (msg.message) {
     default:
       TranslateMessage(&msg);
@@ -713,14 +731,19 @@ void MSWindowsDesks::deskThread(const void *vdesk)
       break;
 
     case DESKFLOW_MSG_ENTER:
+      touchpad.stop();
       m_isOnComputer = true;
       deskEnter(desk);
       break;
 
     case DESKFLOW_MSG_LEAVE:
+      touchpad.stop();
       m_isOnComputer = false;
       m_keyLayout = (HKL)msg.wParam;
       deskLeave(desk, m_keyLayout);
+      if (m_isPrimary && m_useHooks && !m_leaveForegroundOption && desk->m_window) {
+        touchpad.start(desk->m_targetID, m_deskClass, MSWindowsComputer::getWindowInstance(), m_xCenter, m_yCenter);
+      }
       break;
 
     case DESKFLOW_MSG_FAKE_KEY:
@@ -789,6 +812,7 @@ void MSWindowsDesks::deskThread(const void *vdesk)
   }
 
   // clean up
+  touchpad.stop();
   deskEnter(desk);
   if (desk->m_window != nullptr) {
     DestroyWindow(desk->m_window);
