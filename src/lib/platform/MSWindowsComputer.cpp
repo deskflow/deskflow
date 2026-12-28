@@ -1253,6 +1253,7 @@ bool MSWindowsComputer::onMouseMove(int32_t mx, int32_t my)
     // secondary computer.
     LOG_VERBOSE("centering cursor on motion: %+d,%+d", m_xCenter, m_yCenter);
     warpCursorNoFlush(m_xCenter, m_yCenter);
+    saveMousePosition(m_xCenter, m_yCenter);
 
     // examine the motion.  if it's about the distance
     // from the center of the computer to an edge then
