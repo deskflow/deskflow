@@ -35,6 +35,14 @@ elseif(UNIX)
     )
 
     create_test(
+      NAME PortalReconnectTests
+      DEPENDS platform
+      LIBS base arch
+      SOURCE PortalReconnectTests.cpp
+      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+    )
+
+    create_test(
       NAME EiKeyStateTests
       DEPENDS platform
       LIBS base arch

@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2024 - 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2024 - 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2024, 2026 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2022 Red Hat, Inc.
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -46,6 +46,7 @@ PortalRemoteDesktop::~PortalRemoteDesktop()
     m_glibMainLoop = nullptr;
   }
 
+  m_reconnect.cancel();
   if (m_sessionSignalId)
     g_signal_handler_disconnect(m_session, m_sessionSignalId);
   if (m_selectionTransferSignalId)
@@ -67,24 +68,21 @@ gboolean PortalRemoteDesktop::timeoutHandler() const
 void PortalRemoteDesktop::reconnect(unsigned int timeout)
 {
   auto initCallback = [](gpointer data) { return static_cast<PortalRemoteDesktop *>(data)->initSession(); };
-
-  if (timeout > 0)
-    g_timeout_add(timeout, initCallback, this);
-  else
-    g_idle_add(initCallback, this);
+  m_reconnect.schedule(initCallback, this, timeout);
 }
 
 void PortalRemoteDesktop::handleSessionClosed(XdpSession *session)
 {
   LOG_ERR("portal remote desktop session was closed, reconnecting");
-  g_signal_handler_disconnect(session, m_sessionSignalId);
-  m_sessionSignalId = 0;
+  g_clear_signal_handler(&m_sessionSignalId, session);
+  g_clear_signal_handler(&m_selectionTransferSignalId, session);
+  g_clear_signal_handler(&m_selectionOwnerChangedSignalId, session);
   m_events->addEvent(Event(EventTypes::EISessionClosed, m_computer->getEventTarget()));
 
   // gcc warning "Suspicious usage of 'sizeof(A*)'" can be ignored
   g_clear_object(&m_session);
 
-  reconnect(1000);
+  reconnect(m_reconnect.nextDelayMs());
 }
 
 void PortalRemoteDesktop::handleSessionStarted(GObject *object, GAsyncResult *res)
@@ -164,11 +162,12 @@ void PortalRemoteDesktop::handleInitSession(GObject *object, GAsyncResult *res)
       g_main_loop_quit(m_glibMainLoop);
       m_events->addEvent(Event(EventTypes::Quit));
     } else {
-      this->reconnect(1000);
+      reconnect(m_reconnect.nextDelayMs());
     }
     return;
   }
 
+  m_reconnect.reset();
   m_session = session;
   ++m_sessionIteration;
 

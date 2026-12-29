@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2024 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2022 Red Hat, Inc.
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -9,6 +10,7 @@
 
 #include "mt/Thread.h"
 #include "platform/EiComputer.h"
+#include "platform/PortalReconnect.h"
 
 #include <glib.h>
 #include <libportal/portal.h>
@@ -34,7 +36,7 @@ private:
   void handleSessionClosed(XdpSession *session);
   void handleSelectionTransfer(XdpSession *session, const char *mimeType, uint32_t serial) const;
   void handleSelectionOwnerChanged(XdpSession *session, char **mimeTypes, gboolean isOwner) const;
-  void reconnect(unsigned int timeout = 1000);
+  void reconnect(unsigned int timeout);
 
   static void handleSessionClosedCallback(XdpSession *session, gpointer data)
   {
@@ -58,13 +60,14 @@ private:
   Thread *m_glibThread;
   GMainLoop *m_glibMainLoop = nullptr;
 
+  PortalReconnect m_reconnect;
   XdpPortal *m_portal = nullptr;
   XdpSession *m_session = nullptr;
   char *m_sessionRestoreToken = nullptr;
 
-  guint m_sessionSignalId = 0;
-  guint m_selectionTransferSignalId = 0;
-  guint m_selectionOwnerChangedSignalId = 0;
+  gulong m_sessionSignalId = 0;
+  gulong m_selectionTransferSignalId = 0;
+  gulong m_selectionOwnerChangedSignalId = 0;
 
   /// The number of successful sessions we've had already
   guint m_sessionIteration = 0;
