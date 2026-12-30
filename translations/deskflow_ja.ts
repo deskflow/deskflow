@@ -1110,6 +1110,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>設定</translation>
     </message>
     <message>
+        <source>Start Deskflow when I sign in to Windows</source>
+        <translation>Windows へのサインイン時に Deskflow を起動する</translation>
+    </message>
+    <message>
+        <source>Could not update Deskflow.lnk in your Windows Startup folder. Check the folder permissions and whether a shortcut from another installation already exists.</source>
+        <translation>Windows のスタートアップフォルダーにある Deskflow.lnk を更新できませんでした。フォルダーのアクセス許可と、別のインストール先へのショートカットがすでに存在しないかを確認してください。</translation>
+    </message>
+    <message>
         <source>Check for updates on startup</source>
         <translation>起動時にソフトウェア更新を確認する</translation>
     </message>

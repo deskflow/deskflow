@@ -1108,6 +1108,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <translation type="unfinished">Preferencias</translation>
     </message>
     <message>
+        <source>Start Deskflow when I sign in to Windows</source>
+        <translation>Iniciar Deskflow al iniciar sesión en Windows</translation>
+    </message>
+    <message>
+        <source>Could not update Deskflow.lnk in your Windows Startup folder. Check the folder permissions and whether a shortcut from another installation already exists.</source>
+        <translation>No se pudo actualizar Deskflow.lnk en la carpeta Inicio de Windows. Comprueba los permisos de la carpeta y si ya existe un acceso directo de otra instalación.</translation>
+    </message>
+    <message>
         <source>Check for updates on startup</source>
         <translation type="unfinished">Buscar actualizaciones al iniciar</translation>
     </message>

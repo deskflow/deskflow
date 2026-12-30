@@ -79,6 +79,13 @@
         </layout>
        </item>
        <item>
+        <widget class="QCheckBox" name="cbStartAtLogin">
+         <property name="text">
+          <string>Start Deskflow when I sign in to Windows</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="cbAutoUpdate">
          <property name="text">
           <string>Check for updates on startup</string>

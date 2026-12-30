@@ -1108,6 +1108,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>환경설정</translation>
     </message>
     <message>
+        <source>Start Deskflow when I sign in to Windows</source>
+        <translation>Windows에 로그인할 때 Deskflow 자동 시작</translation>
+    </message>
+    <message>
+        <source>Could not update Deskflow.lnk in your Windows Startup folder. Check the folder permissions and whether a shortcut from another installation already exists.</source>
+        <translation>Windows 시작프로그램 폴더의 Deskflow.lnk를 업데이트할 수 없습니다. 폴더 권한을 확인하고 다른 설치본의 바로 가기가 이미 있는지 확인하세요.</translation>
+    </message>
+    <message>
         <source>Check for updates on startup</source>
         <translation>시작 시 업데이트 확인</translation>
     </message>

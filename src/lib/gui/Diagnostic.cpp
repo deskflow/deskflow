@@ -7,6 +7,7 @@
 #include "Diagnostic.h"
 
 #include "common/Settings.h"
+#include "gui/LoginShortcut.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -45,6 +46,9 @@ void clearSettings(bool enableRestart)
   profileDir.removeRecursively();
 
 #ifdef Q_OS_WIN
+  if (!LoginShortcut::forCurrentUser().setEnabled(false))
+    qWarning("could not remove the Deskflow login shortcut");
+
   if (Settings::isPortableMode()) {
     // make a new empty portable settings file
     if (profileDir.mkpath(Settings::settingsPath())) {

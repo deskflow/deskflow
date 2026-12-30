@@ -21,6 +21,8 @@ add_library(${target} STATIC
   Diagnostic.h
   FileTail.cpp
   FileTail.h
+  LoginShortcut.cpp
+  LoginShortcut.h
   Logger.cpp
   Logger.h
   MainWindow.cpp
@@ -124,3 +126,7 @@ target_link_libraries(${target}
     net
     Qt6::Widgets
 )
+
+if(WIN32)
+  target_link_libraries(${target} PRIVATE shell32 ole32 uuid)
+endif()
