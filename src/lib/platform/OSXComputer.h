@@ -22,6 +22,7 @@
 #include <bitset>
 #include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -106,7 +107,7 @@ protected:
 private:
   bool updateComputerShape();
   bool updateComputerShape(const CGDirectDisplayID, const CGDisplayChangeSummaryFlags);
-  void postMouseEvent(CGPoint &) const;
+  void postMouseEvent(CGPoint &, std::optional<CGPoint> relativeDelta = std::nullopt) const;
 
   // convenience function to send events
   void sendEvent(EventTypes type, void * = nullptr) const;
