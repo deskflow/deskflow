@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -93,6 +94,7 @@ static const KeyID kKeyPause = 0xEF13;  /* Pause, hold */
 static const KeyID kKeyScrollLock = 0xEF14;
 static const KeyID kKeySysReq = 0xEF15;
 static const KeyID kKeyEscape = 0xEF1B;
+static const KeyID kKeyMuhenkan = 0xEF22;         /* Cancel Conversion */
 static const KeyID kKeyHenkan = 0xEF23;           /* Start/Stop Conversion */
 static const KeyID kKeyKana = 0xEF26;             /* Kana */
 static const KeyID kKeyHiraganaKatakana = 0xEF27; /* Hiragana/Katakana toggle */
