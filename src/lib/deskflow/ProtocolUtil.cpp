@@ -12,9 +12,8 @@
 #include "deskflow/ProtocolTypes.h"
 #include "io/IStream.h"
 #include <array>
-#include <iterator>
-
 #include <cstring>
+#include <memory>
 #include <vector>
 
 //
@@ -23,46 +22,59 @@
 
 namespace {
 
-void writeInt(uint32_t Value, uint32_t Length, std::vector<uint8_t> &Buffer)
+constexpr uint32_t kStackWriteBufferSize = 256;
+
+uint8_t *writeInt(uint32_t value, uint32_t length, uint8_t *out)
 {
-  switch (Length) {
+  switch (length) {
   case 1:
-    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    *out++ = static_cast<uint8_t>(value & 0xffU);
     break;
   case 4:
-    Buffer.push_back(static_cast<uint8_t>((Value >> 24U) & 0xffU));
-    Buffer.push_back(static_cast<uint8_t>((Value >> 16U) & 0xffU));
-    Buffer.push_back(static_cast<uint8_t>((Value >> 8U) & 0xffU));
-    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    *out++ = static_cast<uint8_t>((value >> 24U) & 0xffU);
+    *out++ = static_cast<uint8_t>((value >> 16U) & 0xffU);
+    *out++ = static_cast<uint8_t>((value >> 8U) & 0xffU);
+    *out++ = static_cast<uint8_t>(value & 0xffU);
     break;
   case 2:
-    Buffer.push_back(static_cast<uint8_t>((Value >> 8U) & 0xffU));
-    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    *out++ = static_cast<uint8_t>((value >> 8U) & 0xffU);
+    *out++ = static_cast<uint8_t>(value & 0xffU);
     break;
   default:
     assert(0 && "invalid integer format length");
-    return;
+    break;
   }
+  return out;
 }
 
-template <typename T> void writeVectorInt(const std::vector<T> *VectorData, std::vector<uint8_t> &Buffer)
+template <typename T> uint8_t *writeVectorInt(const std::vector<T> *vectorData, uint8_t *out)
 {
-  if (VectorData) {
-    const std::vector<T> &Vector = *VectorData;
-    writeInt((uint32_t)Vector.size(), sizeof(uint32_t), Buffer);
-    for (size_t i = 0; i < Vector.size(); ++i) {
-      writeInt(Vector[i], sizeof(T), Buffer);
+  if (vectorData) {
+    const std::vector<T> &vector = *vectorData;
+    out = writeInt(static_cast<uint32_t>(vector.size()), sizeof(uint32_t), out);
+    if constexpr (sizeof(T) == 1) {
+      if (!vector.empty()) {
+        std::memcpy(out, vector.data(), vector.size());
+        out += vector.size();
+      }
+    } else {
+      for (const T value : vector) {
+        out = writeInt(value, sizeof(T), out);
+      }
     }
   }
+  return out;
 }
 
-void writeString(const std::string *StringData, std::vector<uint8_t> &Buffer)
+uint8_t *writeString(const std::string *stringData, uint8_t *out)
 {
-  const uint32_t len = (StringData != nullptr) ? (uint32_t)StringData->size() : 0;
-  writeInt(len, sizeof(len), Buffer);
+  const uint32_t len = (stringData != nullptr) ? static_cast<uint32_t>(stringData->size()) : 0;
+  out = writeInt(len, sizeof(len), out);
   if (len != 0) {
-    std::copy(StringData->begin(), StringData->end(), std::back_inserter(Buffer));
+    std::memcpy(out, stringData->data(), len);
+    out += len;
   }
+  return out;
 }
 
 } // namespace
@@ -114,13 +126,22 @@ void ProtocolUtil::vwritef(deskflow::IStream *stream, const char *fmt, uint32_t 
     return;
   }
 
-  // fill buffer
-  std::vector<uint8_t> Buffer;
-  writef(Buffer, fmt, args);
+  // Use a stack buffer for typical small control/input messages (mouse, keys,
+  // wheel, keepalive) to avoid per-packet heap allocations; allocate once with
+  // exact size for larger payloads such as clipboard chunks.
+  std::array<uint8_t, kStackWriteBufferSize> stackBuffer;
+  std::unique_ptr<uint8_t[]> heapBuffer;
+  uint8_t *buffer = stackBuffer.data();
+  if (size > stackBuffer.size()) {
+    heapBuffer = std::unique_ptr<uint8_t[]>(new uint8_t[size]);
+    buffer = heapBuffer.get();
+  }
+
+  writef(buffer, size, fmt, args);
 
   try {
     // write buffer
-    stream->write(Buffer.data(), size);
+    stream->write(buffer, size);
     LOG_VERBOSE("wrote %d bytes", size);
   } catch (const BaseException &exception) {
     LOG_VERBOSE("exception <%s> during wrote %d bytes into stream", exception.what(), size);
@@ -244,17 +265,23 @@ uint32_t ProtocolUtil::getLength(const char *fmt, va_list args)
       case 'I':
         assert(len == 1 || len == 2 || len == 4);
         switch (len) {
-        case 1:
-          len = (uint32_t)(va_arg(args, std::vector<uint8_t> *))->size() + 4;
+        case 1: {
+          const auto *list = va_arg(args, const std::vector<uint8_t> *);
+          len = list != nullptr ? static_cast<uint32_t>(list->size()) + 4 : 0;
           break;
+        }
 
-        case 2:
-          len = 2 * (uint32_t)(va_arg(args, std::vector<uint16_t> *))->size() + 4;
+        case 2: {
+          const auto *list = va_arg(args, const std::vector<uint16_t> *);
+          len = list != nullptr ? 2 * static_cast<uint32_t>(list->size()) + 4 : 0;
           break;
+        }
 
-        case 4:
-          len = 4 * (uint32_t)(va_arg(args, std::vector<uint32_t> *))->size() + 4;
+        case 4: {
+          const auto *list = va_arg(args, const std::vector<uint32_t> *);
+          len = list != nullptr ? 4 * static_cast<uint32_t>(list->size()) + 4 : 0;
           break;
+        }
 
         default:
           LOG_ERR("format specifier %%I%d has invalid length", len);
@@ -262,14 +289,17 @@ uint32_t ProtocolUtil::getLength(const char *fmt, va_list args)
         }
         break;
 
-      case 's':
+      case 's': {
         assert(len == 0);
-        len = (uint32_t)(va_arg(args, std::string *))->size() + 4;
+        const auto *str = va_arg(args, const std::string *);
+        len = (str != nullptr ? static_cast<uint32_t>(str->size()) : 0) + 4;
         break;
+      }
 
       case 'S':
         assert(len == 0);
         len = va_arg(args, uint32_t) + 4;
+        (void)va_arg(args, const uint8_t *);
         break;
 
       case '%':
@@ -293,8 +323,9 @@ uint32_t ProtocolUtil::getLength(const char *fmt, va_list args)
   return n;
 }
 
-void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list args)
+void ProtocolUtil::writef(uint8_t *buffer, uint32_t size, const char *fmt, va_list args)
 {
+  uint8_t *out = buffer;
   while (*fmt) {
     if (*fmt == '%') {
       // format specifier.  determine argument size.
@@ -303,7 +334,7 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
       switch (*fmt) {
       case 'i': {
         const uint32_t v = va_arg(args, uint32_t);
-        writeInt(v, len, buffer);
+        out = writeInt(v, len, out);
         break;
       }
 
@@ -312,21 +343,21 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
         case 1: {
           // 1 byte integers
           const std::vector<uint8_t> *list = va_arg(args, const std::vector<uint8_t> *);
-          writeVectorInt(list, buffer);
+          out = writeVectorInt(list, out);
           break;
         }
 
         case 2: {
           // 2 byte integers
           const std::vector<uint16_t> *list = va_arg(args, const std::vector<uint16_t> *);
-          writeVectorInt(list, buffer);
+          out = writeVectorInt(list, out);
           break;
         }
 
         case 4: {
           // 4 byte integers
           const std::vector<uint32_t> *list = va_arg(args, const std::vector<uint32_t> *);
-          writeVectorInt(list, buffer);
+          out = writeVectorInt(list, out);
           break;
         }
 
@@ -339,23 +370,26 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
 
       case 's': {
         assert(len == 0);
-        const std::string *src = va_arg(args, std::string *);
-        writeString(src, buffer);
+        const std::string *src = va_arg(args, const std::string *);
+        out = writeString(src, out);
         break;
       }
 
       case 'S': {
         assert(len == 0);
-        const uint32_t len = va_arg(args, uint32_t);
-        const uint8_t *src = va_arg(args, uint8_t *);
-        writeInt(len, sizeof(len), buffer);
-        std::copy(src, src + len, std::back_inserter(buffer));
+        const uint32_t dataLen = va_arg(args, uint32_t);
+        const uint8_t *src = va_arg(args, const uint8_t *);
+        out = writeInt(dataLen, sizeof(dataLen), out);
+        if (dataLen != 0 && src != nullptr) {
+          std::memcpy(out, src, dataLen);
+          out += dataLen;
+        }
         break;
       }
 
       case '%':
         assert(len == 0);
-        buffer.push_back('%');
+        *out++ = '%';
         break;
 
       default:
@@ -366,9 +400,11 @@ void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list
       ++fmt;
     } else {
       // copy regular character
-      buffer.push_back(*fmt++);
+      *out++ = static_cast<uint8_t>(*fmt++);
     }
   }
+  assert(static_cast<uint32_t>(out - buffer) == size);
+  (void)size;
 }
 
 uint32_t ProtocolUtil::eatLength(const char **pfmt)
