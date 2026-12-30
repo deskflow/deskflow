@@ -98,6 +98,7 @@ void EventQueue::adoptBuffer(IEventQueueBuffer *buffer)
   }
   m_events.clear();
   m_oldEventIDs.clear();
+  m_lastQueuedEventID.reset();
 
   // use new buffer
   m_buffer.reset(buffer);
@@ -216,6 +217,19 @@ void EventQueue::addEventToBuffer(Event &&event)
 {
   std::scoped_lock lock{m_mutex};
 
+  // Coalesce consecutive still-queued events of the same type and target when a
+  // coalescer is registered (e.g. summing back-to-back relative mouse deltas).
+  if (m_lastQueuedEventID.has_value()) {
+    if (auto it = m_events.find(*m_lastQueuedEventID); it != m_events.end() &&
+        it->second.getType() == event.getType() && it->second.getTarget() == event.getTarget()) {
+      if (const EventCoalescer *coalescer = findCoalescerLocked(event.getType(), event.getTarget());
+          coalescer != nullptr && (*coalescer)(it->second, event)) {
+        Event::deleteData(event);
+        return;
+      }
+    }
+  }
+
   // store the event's data locally
   auto eventID = saveEvent(std::move(event));
 
@@ -224,7 +238,10 @@ void EventQueue::addEventToBuffer(Event &&event)
     // failed to send event
     auto removedEvent = removeEvent(eventID);
     Event::deleteData(removedEvent);
+    return;
   }
+
+  m_lastQueuedEventID = eventID;
 }
 
 EventQueueTimer *EventQueue::newTimer(double duration, void *target)
@@ -300,10 +317,48 @@ void EventQueue::removeHandler(EventTypes type, void *target)
 void EventQueue::removeHandlers(void *target)
 {
   std::scoped_lock lock{m_mutex};
-  HandlerTable::iterator index = m_handlers.find(target);
-  if (index != m_handlers.end()) {
+  if (HandlerTable::iterator index = m_handlers.find(target); index != m_handlers.end()) {
     m_handlers.erase(index);
   }
+  if (CoalescerTable::iterator index = m_coalescers.find(target); index != m_coalescers.end()) {
+    m_coalescers.erase(index);
+  }
+}
+
+void EventQueue::setCoalescer(EventTypes type, void *target, const EventCoalescer &coalescer)
+{
+  std::scoped_lock lock{m_mutex};
+  if (coalescer) {
+    m_coalescers[target][type] = coalescer;
+  } else {
+    if (auto index = m_coalescers.find(target); index != m_coalescers.end()) {
+      index->second.erase(type);
+      if (index->second.empty()) {
+        m_coalescers.erase(index);
+      }
+    }
+  }
+}
+
+void EventQueue::removeCoalescer(EventTypes type, void *target)
+{
+  std::scoped_lock lock{m_mutex};
+  if (auto index = m_coalescers.find(target); index != m_coalescers.end()) {
+    index->second.erase(type);
+    if (index->second.empty()) {
+      m_coalescers.erase(index);
+    }
+  }
+}
+
+const IEventQueue::EventCoalescer *EventQueue::findCoalescerLocked(EventTypes type, void *target) const
+{
+  if (auto index = m_coalescers.find(target); index != m_coalescers.end()) {
+    if (auto index2 = index->second.find(type); index2 != index->second.end()) {
+      return &index2->second;
+    }
+  }
+  return nullptr;
 }
 
 std::optional<EventQueue::EventHandler> EventQueue::getHandler(EventTypes type, void *target) const
@@ -348,6 +403,9 @@ Event EventQueue::removeEvent(uint32_t eventID)
   // get data
   Event event = std::move(index->second);
   m_events.erase(index);
+  if (m_lastQueuedEventID.has_value() && *m_lastQueuedEventID == eventID) {
+    m_lastQueuedEventID.reset();
+  }
 
   // save old id for reuse
   m_oldEventIDs.push_back(eventID);

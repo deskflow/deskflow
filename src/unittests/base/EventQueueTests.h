@@ -21,6 +21,10 @@ private Q_SLOTS:
   void dispatchEvent_noTypeHandler_dispatchesUnknownHandler();
   void dispatchEvent_handlerRemovesItself_keepsHandlerAliveUntilReturn();
   void waitForReady_loopSignalledBeforeWait_returns();
+  void coalescer_consecutiveMatchingEvents_mergesInPlace();
+  void coalescer_interveningEvent_preservesStrictOrder();
+  void coalescer_returnsFalse_enqueuesSeparately();
+  void coalescer_removeCoalescer_stopsMerging();
 
 private:
   Arch m_arch;

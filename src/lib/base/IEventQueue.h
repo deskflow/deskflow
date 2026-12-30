@@ -29,6 +29,7 @@ class IEventQueue
 {
 public:
   using EventHandler = std::function<void(const Event &)>;
+  using EventCoalescer = std::function<bool(Event &, const Event &)>;
 
   virtual ~IEventQueue() = default;
   class TimerEvent
@@ -138,6 +139,25 @@ public:
   Unregisters all event handlers for the \p target and deletes them.
   */
   virtual void removeHandlers(void *target) = 0;
+
+  //! Register a coalescer for consecutive queued events of the same type and target
+  /*!
+  When an incoming event has the same \p type and \p target as the most recently queued
+  event that has not yet been dequeued, \p coalescer is invoked to merge the incoming
+  event into the existing queued event in place. If it returns true, the incoming event
+  is dropped (and its data freed) instead of enqueueing a duplicate entry.
+  \p coalescer runs while the event queue lock is held and must be fast and non-reentrant.
+  */
+  virtual void setCoalescer(EventTypes, void *, const EventCoalescer &)
+  {
+    // Optional capability; default no-op for minimal/mock implementations.
+  }
+
+  //! Unregister a coalescer for an event type and target
+  virtual void removeCoalescer(EventTypes, void *)
+  {
+    // Optional capability; default no-op for minimal/mock implementations.
+  }
 
   //! Wait for event queue to become ready
   /*!
