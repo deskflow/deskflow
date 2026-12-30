@@ -276,15 +276,25 @@ void OSXComputer::warpCursor(int32_t x, int32_t y)
     return;
   }
 
+  // Clamp dead-space coordinates from non-rectangular multi-display bounding boxes onto a real display.
+  int32_t targetX = x;
+  int32_t targetY = y;
+  {
+    std::lock_guard<std::mutex> lock(m_displayRectsMutex);
+    const auto clamped = deskflow::platform::osx::clampEntryPointToDisplays(m_displayRects, x, y, getJumpZoneSize());
+    targetX = clamped.x;
+    targetY = clamped.y;
+  }
+
   // move cursor without generating events
   CGPoint pos;
-  pos.x = x;
-  pos.y = y;
+  pos.x = targetX;
+  pos.y = targetY;
   CGWarpMouseCursorPosition(pos);
 
   // save new cursor position
-  m_xCursor = x;
-  m_yCursor = y;
+  m_xCursor = targetX;
+  m_yCursor = targetY;
   m_cursorPosValid = true;
 }
 
@@ -998,17 +1008,30 @@ bool OSXComputer::onMouseMove(CGEventRef event)
 
     LOG_VERBOSE("mouse move %+f,%+f", mx, my);
 
+    const auto dx = static_cast<int32_t>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaX));
+    const auto dy = static_cast<int32_t>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaY));
+
+    deskflow::platform::osx::EdgeProjectionResult projected{static_cast<int32_t>(mx), static_cast<int32_t>(my), false};
+    {
+      std::lock_guard<std::mutex> lock(m_displayRectsMutex);
+      const deskflow::platform::osx::DisplayRect bounds{m_x, m_y, m_w, m_h};
+      projected = deskflow::platform::osx::projectOuterEdgeMotion(
+          m_displayRects, bounds, m_activeSides, getJumpZoneSize(), static_cast<int32_t>(mx), static_cast<int32_t>(my),
+          dx, dy
+      );
+    }
+
     CGFloat x = mx - m_xCursor;
     CGFloat y = my - m_yCursor;
 
-    if ((x == 0 && y == 0) || (mx == m_xCenter && mx == m_yCenter)) {
+    if (!projected.projected && ((x == 0 && y == 0) || (mx == m_xCenter && mx == m_yCenter))) {
       return true;
     }
 
     m_xCursor = (int32_t)mx;
     m_yCursor = (int32_t)my;
 
-    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
+    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(projected.x, projected.y));
   } else {
     // motion on secondary computer.  the cursor is frozen (see leave()), so read
     // raw deltas from the event instead of diffing position.
@@ -1333,16 +1356,26 @@ bool OSXComputer::updateComputerShape()
 
   // get smallest rect enclosing all display rects
   CGRect totalBounds = CGRectZero;
+  std::vector<deskflow::platform::osx::DisplayRect> displayRects;
+  displayRects.reserve(displayCount);
   for (CGDisplayCount i = 0; i < displayCount; ++i) {
     CGRect bounds = CGDisplayBounds(displays[i]);
     totalBounds = CGRectUnion(totalBounds, bounds);
+    displayRects.push_back(
+        {static_cast<int32_t>(bounds.origin.x), static_cast<int32_t>(bounds.origin.y),
+         static_cast<int32_t>(bounds.size.width), static_cast<int32_t>(bounds.size.height)}
+    );
   }
 
   // get shape of default computer
-  m_x = (int32_t)totalBounds.origin.x;
-  m_y = (int32_t)totalBounds.origin.y;
-  m_w = (int32_t)totalBounds.size.width;
-  m_h = (int32_t)totalBounds.size.height;
+  {
+    std::lock_guard<std::mutex> lock(m_displayRectsMutex);
+    m_x = (int32_t)totalBounds.origin.x;
+    m_y = (int32_t)totalBounds.origin.y;
+    m_w = (int32_t)totalBounds.size.width;
+    m_h = (int32_t)totalBounds.size.height;
+    m_displayRects = std::move(displayRects);
+  }
 
   // get center of default computer
   CGDirectDisplayID main = CGMainDisplayID();
