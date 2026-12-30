@@ -8,7 +8,7 @@ endif()
 create_test(
   NAME ServerConfigTests
   DEPENDS server
-  LIBS base arch ${extra_libs}
+  LIBS base arch mt net ${extra_libs}
   SOURCE ServerConfigTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )

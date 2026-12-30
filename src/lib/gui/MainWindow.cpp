@@ -1118,6 +1118,19 @@ void MainWindow::updateText()
     m_actionQuit->setShortcut(QKeySequence(tr("Ctrl+Q")));
     m_actionTrayQuit->setShortcut(QKeySequence(tr("Ctrl+Q")));
   }
+
+  applyManagedLocks();
+}
+
+void MainWindow::applyManagedLocks()
+{
+  // Each control records the setting it edits so the lock check stays generic.
+  ui->rbModeServer->setProperty("managedSetting", Settings::Core::CoreMode);
+  ui->rbModeClient->setProperty("managedSetting", Settings::Core::CoreMode);
+  ui->cbHostname->setProperty("managedSetting", Settings::Client::RemoteHost);
+  ui->btnEditName->setProperty("managedSetting", Settings::Core::ComputerName);
+
+  deskflow::gui::applyManagedLocks(this, tr("Managed by your organization"));
 }
 
 void MainWindow::showConfigureServer(const QString &message)

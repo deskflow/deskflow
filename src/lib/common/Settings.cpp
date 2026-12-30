@@ -387,6 +387,11 @@ QVariant Settings::defaultValue(const QString &key)
   return QVariant();
 }
 
+QVariant Settings::valueOnReset(const QString &key)
+{
+  return isManaged(key) ? value(key) : defaultValue(key);
+}
+
 QSettingsProxy &Settings::proxy()
 {
   return *instance()->m_settingsProxy;
@@ -472,6 +477,9 @@ QString Settings::logLevelText()
 
 void Settings::setValue(const QString &key, const QVariant &value)
 {
+  if (isManaged(key))
+    return;
+
   const bool useState = Settings::m_stateKeys.contains(key) && !instance()->isPortableMode();
   auto settings = useState ? instance()->m_stateSettings : instance()->m_settings;
 
@@ -493,6 +501,11 @@ void Settings::setValue(const QString &key, const QVariant &value)
 
 QVariant Settings::value(const QString &key)
 {
+  if (isManaged(key)) {
+    if (const auto managed = managedValue(key); managed.isValid())
+      return managed;
+  }
+
   const bool useState = Settings::m_stateKeys.contains(key) && !instance()->isPortableMode();
   auto settings = useState ? instance()->m_stateSettings : instance()->m_settings;
   return settings->value(key, defaultValue(key));

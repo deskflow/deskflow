@@ -16,6 +16,7 @@
 #include "dialogs/ActionDialog.h"
 #include "dialogs/ComputerSettingsDialog.h"
 #include "dialogs/HotkeyDialog.h"
+#include "gui/StyleUtils.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
 
 #include <QFileDialog>
@@ -241,6 +242,7 @@ void ServerConfigDialog::toggleClipboard(bool enabled)
   m_enableClipboard = enabled;
 
   ui->sbClipboardSizeLimit->setEnabled(enabled);
+  applyManagedLocks();
   if (enabled && !ui->sbClipboardSizeLimit->value()) {
     m_clipboardSize = Settings::defaultValue(Settings::Server::ClipboardSize).toUInt();
     ui->sbClipboardSizeLimit->setValue(m_clipboardSize ? m_clipboardSize : 1);
@@ -261,6 +263,7 @@ void ServerConfigDialog::toggleHeartbeat(bool enabled)
 {
   m_enableHeartbeat = enabled;
   ui->sbHeartbeat->setEnabled(enabled);
+  applyManagedLocks();
   setButtonBoxEnabledButtons();
 }
 
@@ -297,6 +300,7 @@ void ServerConfigDialog::toggleSwitchDoubleTap(bool enable)
 {
   m_enableSwitchDoubleTap = enable;
   ui->sbSwitchDoubleTap->setEnabled(enable);
+  applyManagedLocks();
   setButtonBoxEnabledButtons();
 }
 
@@ -312,6 +316,7 @@ void ServerConfigDialog::toggleSwitchDelay(bool enable)
 {
   m_enableSwitchDelay = enable;
   ui->sbSwitchDelay->setEnabled(enable);
+  applyManagedLocks();
   setButtonBoxEnabledButtons();
 }
 
@@ -463,6 +468,30 @@ void ServerConfigDialog::refreshControls()
   ui->sbClipboardSizeLimit->setValue(m_clipboardSize);
 }
 
+void ServerConfigDialog::applyManagedLocks()
+{
+  // Each control records the setting it edits so the lock check stays generic.
+  ui->rbProtocolSynergy->setProperty("managedSetting", Settings::Server::Protocol);
+  ui->rbProtocolBarrier->setProperty("managedSetting", Settings::Server::Protocol);
+  ui->cbHeartbeat->setProperty("managedSetting", Settings::Server::EnableHeartbeat);
+  ui->sbHeartbeat->setProperty("managedSetting", Settings::Server::Heartbeat);
+  ui->cbRelativeMouseMoves->setProperty("managedSetting", Settings::Server::RelativeMouseMoves);
+  ui->cbWin32KeepForeground->setProperty("managedSetting", Settings::Server::Win32KeepForeground);
+  ui->cbSwitchDelay->setProperty("managedSetting", Settings::Server::EnableSwitchDelay);
+  ui->sbSwitchDelay->setProperty("managedSetting", Settings::Server::SwitchDelay);
+  ui->cbSwitchDoubleTap->setProperty("managedSetting", Settings::Server::EnableSwitchDoubleTap);
+  ui->sbSwitchDoubleTap->setProperty("managedSetting", Settings::Server::SwitchDoubleTap);
+  ui->groupExternalConfig->setProperty("managedSetting", Settings::Server::ExternalConfig);
+  ui->lineConfigFile->setProperty("managedSetting", Settings::Server::ExternalConfigFile);
+  ui->btnBrowseConfigFile->setProperty("managedSetting", Settings::Server::ExternalConfigFile);
+  ui->cbDefaultLockToComputerState->setProperty("managedSetting", Settings::Server::DefaultLockToComputerState);
+  ui->cbDisableLockToComputer->setProperty("managedSetting", Settings::Server::DisableLockToComputer);
+  ui->cbEnableClipboard->setProperty("managedSetting", Settings::Server::EnableClipboard);
+  ui->sbClipboardSizeLimit->setProperty("managedSetting", Settings::Server::ClipboardSize);
+
+  deskflow::gui::applyManagedLocks(this, tr("Managed by your organization"));
+}
+
 void ServerConfigDialog::initConnections() const
 {
   connect(m_buttonBox, &SettingsDialogButtonBox::accepted, this, &ServerConfigDialog::save);
@@ -521,7 +550,7 @@ void ServerConfigDialog::initConnections() const
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, &ServerConfigDialog::updateControls);
 }
 
-void ServerConfigDialog::updateControls() const
+void ServerConfigDialog::updateControls()
 {
   const bool writable = Settings::isWritable();
   ui->cbDefaultLockToComputerState->setEnabled(writable);
@@ -539,26 +568,29 @@ void ServerConfigDialog::updateControls() const
   ui->sbSwitchDelay->setEnabled(writable && ui->cbSwitchDelay->isChecked());
   ui->groupExternalConfig->setEnabled(writable);
   setButtonBoxEnabledButtons();
+
+  // Runs last so a managed control cannot be re-enabled by the code above
+  applyManagedLocks();
 }
 
 void ServerConfigDialog::restoreFromDefaults()
 {
-  m_protocol = networkProtocolFromString(Settings::defaultValue(Settings::Server::Protocol).toString());
-  m_enableHeartbeat = Settings::defaultValue(Settings::Server::EnableHeartbeat).toBool();
-  m_heartbeatRate = Settings::defaultValue(Settings::Server::Heartbeat).toInt();
-  m_relativeMouseMoves = Settings::defaultValue(Settings::Server::RelativeMouseMoves).toBool();
-  m_win32keepForeground = Settings::defaultValue(Settings::Server::Win32KeepForeground).toBool();
-  m_enableSwitchDelay = Settings::defaultValue(Settings::Server::EnableSwitchDelay).toBool();
-  m_switchDelay = Settings::defaultValue(Settings::Server::SwitchDelay).toInt();
-  m_enableSwitchDoubleTap = Settings::defaultValue(Settings::Server::EnableSwitchDoubleTap).toBool();
-  m_switchDoubleTap = Settings::defaultValue(Settings::Server::SwitchDoubleTap).toInt();
-  m_defaultLockToComputerState = Settings::defaultValue(Settings::Server::DefaultLockToComputerState).toBool();
-  m_disableLockToComputer = Settings::defaultValue(Settings::Server::DisableLockToComputer).toBool();
-  m_enableClipboard = Settings::defaultValue(Settings::Server::EnableClipboard).toBool();
-  m_clipboardSize = Settings::defaultValue(Settings::Server::ClipboardSize).toUInt();
+  m_protocol = networkProtocolFromString(Settings::valueOnReset(Settings::Server::Protocol).toString());
+  m_enableHeartbeat = Settings::valueOnReset(Settings::Server::EnableHeartbeat).toBool();
+  m_heartbeatRate = Settings::valueOnReset(Settings::Server::Heartbeat).toInt();
+  m_relativeMouseMoves = Settings::valueOnReset(Settings::Server::RelativeMouseMoves).toBool();
+  m_win32keepForeground = Settings::valueOnReset(Settings::Server::Win32KeepForeground).toBool();
+  m_enableSwitchDelay = Settings::valueOnReset(Settings::Server::EnableSwitchDelay).toBool();
+  m_switchDelay = Settings::valueOnReset(Settings::Server::SwitchDelay).toInt();
+  m_enableSwitchDoubleTap = Settings::valueOnReset(Settings::Server::EnableSwitchDoubleTap).toBool();
+  m_switchDoubleTap = Settings::valueOnReset(Settings::Server::SwitchDoubleTap).toInt();
+  m_defaultLockToComputerState = Settings::valueOnReset(Settings::Server::DefaultLockToComputerState).toBool();
+  m_disableLockToComputer = Settings::valueOnReset(Settings::Server::DisableLockToComputer).toBool();
+  m_enableClipboard = Settings::valueOnReset(Settings::Server::EnableClipboard).toBool();
+  m_clipboardSize = Settings::valueOnReset(Settings::Server::ClipboardSize).toUInt();
 
-  ui->groupExternalConfig->setChecked(Settings::defaultValue(Settings::Server::ExternalConfig).toBool());
-  ui->lineConfigFile->setText(Settings::defaultValue(Settings::Server::ExternalConfigFile).toString());
+  ui->groupExternalConfig->setChecked(Settings::valueOnReset(Settings::Server::ExternalConfig).toBool());
+  ui->lineConfigFile->setText(Settings::valueOnReset(Settings::Server::ExternalConfigFile).toString());
 
   refreshControls();
   updateControls();

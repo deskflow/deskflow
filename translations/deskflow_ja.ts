@@ -177,6 +177,10 @@ p, li { white-space: pre-wrap; }
         <source>Clear Server History</source>
         <translation type="unfinished">サーバー履歴を消去</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
+    </message>
 </context>
 <context>
     <name>ComputerSettingsDialog</name>
@@ -747,6 +751,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
         <translation>&lt;p&gt;キーボードレイアウトのサポートには対応するレイアウトが全てのコンピューターに必要です。別のコンピューターで使用されている以下のレイアウトがこのコンピューターにインストールされていません:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;サポートを有効にするには、これらのレイアウトをインストールしてください。&lt;/p&gt;</translation>
     </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
+    </message>
 </context>
 <context>
     <name>NewComputerWidget</name>
@@ -1099,6 +1107,10 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>設定ファイルを選択</translation>
     </message>
     <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
+    </message>
+    <message>
         <source>Enable lock to computer at startup</source>
         <translation>起動時にコンピューター間移動のロックを有効にする</translation>
     </message>
@@ -1232,6 +1244,10 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Verbose debug output</source>
         <translation>詳細なデバッグ出力</translation>
+    </message>
+    <message>
+        <source>Managed by your organization</source>
+        <translation type="unfinished">組織によって管理されています</translation>
     </message>
     <message>
         <source>Automatic</source>

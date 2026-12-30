@@ -13,6 +13,7 @@
 
 #include "common/I18N.h"
 #include "common/Settings.h"
+#include "gui/StyleUtils.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/NetworkMonitor.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
@@ -103,6 +104,9 @@ void SettingsDialog::initConnections() const
 
   connect(ui->cbRunEnterCommand, &QCheckBox::toggled, ui->lineCommandEnter, &QLineEdit::setEnabled);
   connect(ui->cbRunExitCommand, &QCheckBox::toggled, ui->lineCommandExit, &QLineEdit::setEnabled);
+  // Connected second so it locks what the line above enables
+  connect(ui->cbRunEnterCommand, &QCheckBox::toggled, this, &SettingsDialog::applyManagedLocks);
+  connect(ui->cbRunExitCommand, &QCheckBox::toggled, this, &SettingsDialog::applyManagedLocks);
 
   connect(ui->groupSecurity, &QGroupBox::toggled, this, &SettingsDialog::updateTlsControlsEnabled);
   connect(ui->groupService, &QGroupBox::toggled, this, &SettingsDialog::updateControls);
@@ -337,6 +341,8 @@ void SettingsDialog::updateTlsControlsEnabled()
   ui->widgetTlsCert->setEnabled(enabled);
   ui->btnTlsRegenCert->setEnabled(enabled);
   ui->cbRequireClientCert->setEnabled(enabled && !isClientMode());
+
+  applyManagedLocks();
 }
 
 bool SettingsDialog::isClientMode() const
@@ -403,6 +409,44 @@ void SettingsDialog::updateControls()
   ui->widgetLogFilename->setEnabled(writable && logToFile);
 
   updateTlsControls();
+
+  // Runs last so a managed control cannot be re-enabled by the code above
+  applyManagedLocks();
+}
+
+void SettingsDialog::applyManagedLocks()
+{
+  // Each control records the setting it edits so the lock check stays generic.
+  // Paired radio buttons share a key so both halves lock together.
+  ui->sbPort->setProperty("managedSetting", Settings::Core::Port);
+  ui->comboInterface->setProperty("managedSetting", Settings::Core::Interface);
+  ui->comboLogLevel->setProperty("managedSetting", Settings::Log::Level);
+  ui->groupLogToFile->setProperty("managedSetting", Settings::Log::ToFile);
+  ui->lineLogFilename->setProperty("managedSetting", Settings::Log::File);
+  ui->btnBrowseLog->setProperty("managedSetting", Settings::Log::File);
+  ui->cbGuiDebug->setProperty("managedSetting", Settings::Log::GuiDebug);
+  ui->cbElevateDaemon->setProperty("managedSetting", Settings::Daemon::Elevate);
+  ui->rbAutoHide->setProperty("managedSetting", Settings::Gui::Autohide);
+  ui->rbShowOnStart->setProperty("managedSetting", Settings::Gui::Autohide);
+  ui->rbCloseToTray->setProperty("managedSetting", Settings::Gui::CloseToTray);
+  ui->rbExitOnClose->setProperty("managedSetting", Settings::Gui::CloseToTray);
+  ui->rbIconMono->setProperty("managedSetting", Settings::Gui::SymbolicTrayIcon);
+  ui->rbIconColorful->setProperty("managedSetting", Settings::Gui::SymbolicTrayIcon);
+  ui->cbAutoUpdate->setProperty("managedSetting", Settings::Gui::AutoUpdateCheck);
+  ui->cbShowVersion->setProperty("managedSetting", Settings::Gui::ShowVersionInTitle);
+  ui->cbPreventSleep->setProperty("managedSetting", Settings::Core::PreventSleep);
+  ui->comboLanguage->setProperty("managedSetting", Settings::Core::Language);
+  ui->cbRunEnterCommand->setProperty("managedSetting", Settings::Core::EnableEnterCommand);
+  ui->cbRunExitCommand->setProperty("managedSetting", Settings::Core::EnableExitCommand);
+  ui->lineCommandEnter->setProperty("managedSetting", Settings::Core::ComputerEnterCommand);
+  ui->lineCommandExit->setProperty("managedSetting", Settings::Core::ComputerExitCommand);
+  ui->groupSecurity->setProperty("managedSetting", Settings::Security::TlsEnabled);
+  ui->lineTlsCertPath->setProperty("managedSetting", Settings::Security::Certificate);
+  ui->btnTlsCertPath->setProperty("managedSetting", Settings::Security::Certificate);
+  ui->comboTlsKeyLength->setProperty("managedSetting", Settings::Security::KeySize);
+  ui->cbRequireClientCert->setProperty("managedSetting", Settings::Security::CheckPeers);
+
+  deskflow::gui::applyManagedLocks(this, tr("Managed by your organization"));
 }
 
 void SettingsDialog::updateRequestedKeySize() const
@@ -486,44 +530,45 @@ bool SettingsDialog::isDefault() const
 
 void SettingsDialog::resetToDefault()
 {
-  ui->sbPort->setValue(Settings::defaultValue(Settings::Core::Port).toInt());
+  ui->sbPort->setValue(Settings::valueOnReset(Settings::Core::Port).toInt());
   ui->comboLogLevel->setCurrentIndex(
-      static_cast<int>(LogLevel::fromOption(Settings::defaultValue(Settings::Log::Level).toString()))
+      static_cast<int>(LogLevel::fromOption(Settings::valueOnReset(Settings::Log::Level).toString()))
   );
-  ui->groupLogToFile->setChecked(Settings::defaultValue(Settings::Log::ToFile).toBool());
-  ui->lineLogFilename->setText(Settings::defaultValue(Settings::Log::File).toString());
-  ui->cbPreventSleep->setChecked(Settings::defaultValue(Settings::Core::PreventSleep).toBool());
-  ui->cbElevateDaemon->setChecked(Settings::defaultValue(Settings::Daemon::Elevate).toBool());
-  ui->cbAutoUpdate->setChecked(Settings::defaultValue(Settings::Gui::AutoUpdateCheck).toBool());
-  ui->cbGuiDebug->setChecked(Settings::defaultValue(Settings::Log::GuiDebug).toBool());
-  ui->cbShowVersion->setChecked(Settings::defaultValue(Settings::Gui::ShowVersionInTitle).toBool());
-  ui->cbRunEnterCommand->setChecked(Settings::defaultValue(Settings::Core::EnableEnterCommand).toBool());
-  ui->cbRunExitCommand->setChecked(Settings::defaultValue(Settings::Core::EnableExitCommand).toBool());
-  ui->lineCommandEnter->setText(Settings::defaultValue(Settings::Core::ComputerEnterCommand).toString());
-  ui->lineCommandExit->setText(Settings::defaultValue(Settings::Core::ComputerExitCommand).toString());
+  ui->groupLogToFile->setChecked(Settings::valueOnReset(Settings::Log::ToFile).toBool());
+  ui->lineLogFilename->setText(Settings::valueOnReset(Settings::Log::File).toString());
+  ui->cbPreventSleep->setChecked(Settings::valueOnReset(Settings::Core::PreventSleep).toBool());
+  ui->cbElevateDaemon->setChecked(Settings::valueOnReset(Settings::Daemon::Elevate).toBool());
+  ui->cbAutoUpdate->setChecked(Settings::valueOnReset(Settings::Gui::AutoUpdateCheck).toBool());
+  ui->cbGuiDebug->setChecked(Settings::valueOnReset(Settings::Log::GuiDebug).toBool());
+  ui->cbShowVersion->setChecked(Settings::valueOnReset(Settings::Gui::ShowVersionInTitle).toBool());
+  ui->cbRunEnterCommand->setChecked(Settings::valueOnReset(Settings::Core::EnableEnterCommand).toBool());
+  ui->cbRunExitCommand->setChecked(Settings::valueOnReset(Settings::Core::EnableExitCommand).toBool());
+  ui->lineCommandEnter->setText(Settings::valueOnReset(Settings::Core::ComputerEnterCommand).toString());
+  ui->lineCommandExit->setText(Settings::valueOnReset(Settings::Core::ComputerExitCommand).toString());
 
-  const auto autoHide = Settings::defaultValue(Settings::Gui::Autohide).toBool();
+  const auto autoHide = Settings::valueOnReset(Settings::Gui::Autohide).toBool();
   ui->rbCloseToTray->setChecked(autoHide);
   ui->rbExitOnClose->setChecked(!autoHide);
 
-  const auto closeToTray = Settings::defaultValue(Settings::Gui::CloseToTray).toBool();
+  const auto closeToTray = Settings::valueOnReset(Settings::Gui::CloseToTray).toBool();
   ui->rbCloseToTray->setChecked(closeToTray);
   ui->rbExitOnClose->setChecked(!closeToTray);
 
-  const auto processMode = Settings::defaultValue(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
+  const auto processMode = Settings::valueOnReset(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
   ui->groupService->setChecked(processMode == Settings::ProcessMode::Service);
 
   if (!deskflow::platform::isWindows())
     ui->groupService->setVisible(false);
 
-  if (Settings::defaultValue(Settings::Gui::SymbolicTrayIcon).toBool())
+  if (Settings::valueOnReset(Settings::Gui::SymbolicTrayIcon).toBool())
     ui->rbIconMono->setChecked(true);
   else
     ui->rbIconColorful->setChecked(true);
 
   ui->lblDebugWarning->setVisible(false);
 
-  ui->comboInterface->setCurrentIndex(0);
+  if (!Settings::isManaged(Settings::Core::Interface))
+    ui->comboInterface->setCurrentIndex(0);
 
   qDebug() << "reset to default values";
   updateControls();
