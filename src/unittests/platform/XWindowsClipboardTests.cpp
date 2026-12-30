@@ -6,9 +6,12 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "XWindowsClipboardTests.h"
+#include <QBuffer>
+#include <QImage>
+#include <QtEndian>
 
-#include "platform/XWindowsClipboard.h"
+#include "XWindowsClipboardTests.h"
+#include "platform/XWindowsClipboardPNGConverter.h"
 
 class TestXWindowsClipboard : public XWindowsClipboard
 {
@@ -26,6 +29,35 @@ void XWindowsClipboardTests::defaultCtor()
 {
   TestXWindowsClipboard::TestCICCCMGetClipboard clipboard;
   QCOMPARE(None, clipboard.error());
+}
+
+void XWindowsClipboardTests::pngBitmapRoundTrip()
+{
+  // An indexed, odd-width image exercises palette and row-stride conversion.
+  QImage source(3, 2, QImage::Format_Indexed8);
+  source.setColorTable({qRgb(23, 49, 71), qRgb(151, 113, 83)});
+  source.fill(0);
+  source.setPixel(2, 0, 1);
+
+  QByteArray sourcePng;
+  QBuffer buffer(&sourcePng);
+  QVERIFY(buffer.open(QIODevice::WriteOnly));
+  QVERIFY(source.save(&buffer, "PNG"));
+
+  const XWindowsClipboardPNGConverter converter(None);
+  const auto dib = converter.toIClipboard(sourcePng.toStdString());
+  QCOMPARE(dib.size(), size_t{64});
+  QCOMPARE(qFromLittleEndian<quint32>(dib.data()), 40U);
+  QCOMPARE(qFromLittleEndian<quint16>(dib.data() + 14), quint16{24});
+  QCOMPARE(qFromLittleEndian<quint32>(dib.data() + 16), 0U);
+
+  const auto resultPng = converter.fromIClipboard(dib + std::string(8, '\0'));
+  QVERIFY(!resultPng.empty());
+  const auto result = QImage::fromData(QByteArray::fromStdString(resultPng), "PNG");
+  QCOMPARE(result.convertToFormat(QImage::Format_RGB32), source.convertToFormat(QImage::Format_RGB32));
+
+  QVERIFY(converter.toIClipboard("invalid PNG").empty());
+  QVERIFY(converter.fromIClipboard(dib.substr(0, dib.size() - 1)).empty());
 }
 
 // Only work on XWindows

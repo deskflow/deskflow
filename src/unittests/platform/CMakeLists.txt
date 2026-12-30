@@ -47,7 +47,7 @@ elseif(UNIX)
     create_test(
       NAME XWindowsClipboardTests
       DEPENDS platform
-      LIBS base arch
+      LIBS base arch Qt6::Gui
       SOURCE XWindowsClipboardTests.cpp
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
     )

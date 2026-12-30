@@ -13,6 +13,7 @@
 #include "base/Stopwatch.h"
 #include "platform/XWindowsClipboardBMPConverter.h"
 #include "platform/XWindowsClipboardHTMLConverter.h"
+#include "platform/XWindowsClipboardPNGConverter.h"
 #include "platform/XWindowsClipboardTextConverter.h"
 #include "platform/XWindowsClipboardUCS2Converter.h"
 #include "platform/XWindowsClipboardUTF8Converter.h"
@@ -21,6 +22,7 @@
 #include <X11/Xatom.h>
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #if HAVE_FORMAT
 #include <format>
@@ -63,6 +65,7 @@ XWindowsClipboard::XWindowsClipboard(Display *display, Window window, ClipboardI
   m_converters.push_back(new XWindowsClipboardHTMLConverter(m_display, "text/html"));
   m_converters.push_back(new XWindowsClipboardHTMLConverter(m_display, "application/x-moz-nativehtml"));
   m_converters.push_back(new XWindowsClipboardBMPConverter(m_display));
+  m_converters.push_back(new XWindowsClipboardPNGConverter(XInternAtom(m_display, "image/png", False)));
   m_converters.push_back(new XWindowsClipboardUTF8Converter(m_display, "text/plain;charset=UTF-8", true));
   m_converters.push_back(new XWindowsClipboardUTF8Converter(m_display, "text/plain;charset=utf-8", true));
   m_converters.push_back(new XWindowsClipboardUTF8Converter(m_display, "UTF8_STRING"));
@@ -155,8 +158,10 @@ bool XWindowsClipboard::addSimpleRequest(Window requestor, Atom target, ::Time t
       if (m_added[clipboardFormat]) {
         try {
           data = converter->fromIClipboard(m_data[clipboardFormat]);
-          format = converter->getDataSize();
-          type = converter->getAtom();
+          if (converter->getFormat() != IClipboard::Format::Bitmap || !data.empty()) {
+            format = converter->getDataSize();
+            type = converter->getAtom();
+          }
         } catch (...) {
           // ignore -- cannot convert
           LOG_WARN("error while converting clipboard data");
@@ -514,7 +519,11 @@ void XWindowsClipboard::icccmFillCache()
     }
 
     // add to clipboard and note we've done it
-    m_data[formatID] = converter->toIClipboard(targetData);
+    auto converted = converter->toIClipboard(targetData);
+    if (converter->getFormat() == IClipboard::Format::Bitmap && converted.empty()) {
+      continue;
+    }
+    m_data[formatID] = std::move(converted);
     m_added[formatID] = true;
     LOG(
         (CLOG_DEBUG "added format %d for target %s (%u %s)", formatID,
@@ -739,7 +748,11 @@ void XWindowsClipboard::motifFillCache()
     }
 
     // add to clipboard and note we've done it
-    m_data[formatID] = converter->toIClipboard(targetData);
+    auto converted = converter->toIClipboard(targetData);
+    if (converter->getFormat() == IClipboard::Format::Bitmap && converted.empty()) {
+      continue;
+    }
+    m_data[formatID] = std::move(converted);
     m_added[formatID] = true;
     LOG_DEBUG("added format %d for target %s", format, XWindowsUtil::atomToString(m_display, target).c_str());
   }
