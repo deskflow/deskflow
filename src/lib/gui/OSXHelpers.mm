@@ -24,6 +24,8 @@ namespace {
 std::function<bool()> s_shouldQuit;
 IMP s_originalShouldTerminate = nullptr;
 BOOL s_isSystemShuttingDown = NO;
+std::function<void()> s_reopen;
+IMP s_originalHandleReopen = nullptr;
 } // namespace
 
 void requestOSXNotificationPermission()
@@ -105,8 +107,8 @@ bool isOSXInterfaceStyleDark()
 
 void forceAppActive()
 {
-  [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
   [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
+  [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
 }
 
 void macOSNativeHide()
@@ -154,4 +156,29 @@ void installQuitHandler(std::function<bool()> shouldQuit)
                                                                 Q_UNUSED(note)
                                                                 s_isSystemShuttingDown = YES;
                                                               }];
+}
+
+void installReopenHandler(std::function<void()> reopen)
+{
+  Class cls = [[NSApp delegate] class];
+  SEL selector = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
+
+  Method method = class_getInstanceMethod(cls, selector);
+  if (!method) {
+    return;
+  }
+
+  using HandleReopenFn = BOOL (*)(id, SEL, NSApplication *, BOOL);
+  HandleReopenFn handleReopen = [](id self, SEL _cmd, NSApplication *sender, BOOL hasVisibleWindows) -> BOOL {
+    if (!hasVisibleWindows && s_reopen) {
+      s_reopen();
+    }
+
+    // Execute Qt's applicationShouldHandleReopen
+    return reinterpret_cast<HandleReopenFn>(s_originalHandleReopen)(self, _cmd, sender, hasVisibleWindows);
+  };
+
+  s_reopen = std::move(reopen);
+  s_originalHandleReopen = method_getImplementation(method);
+  method_setImplementation(method, reinterpret_cast<IMP>(handleReopen));
 }
