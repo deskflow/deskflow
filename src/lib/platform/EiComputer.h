@@ -10,9 +10,7 @@
 
 #include "deskflow/IComputer.h"
 #include "deskflow/PlatformComputer.h"
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
 #include "platform/PortalGlobalShortcuts.h"
-#endif
 #include "platform/XDGPowerManager.h"
 
 #include <bitset>
@@ -233,9 +231,7 @@ private:
     {
       return m_set.empty();
     }
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
     const std::vector<PortalGlobalShortcuts::HotKey> getPortalHotKeys() const;
-#endif
 
   private:
     KeyID m_id = 0;
