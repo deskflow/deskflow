@@ -302,9 +302,7 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
       LOG_DEBUG("clipboard still not enabled on session after one retry, continuing without it");
     } else {
       LOG_WARN("clipboard not enabled on session, discarding restore token to force a fresh session");
-#ifdef HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
       Settings::setValue(Settings::Server::XdpRestoreToken, QString());
-#endif
       Settings::setValue(Settings::Server::XdpClipboardRetried, true);
       g_object_unref(m_session);
       m_session = nullptr;
@@ -363,7 +361,6 @@ void PortalInputCapture::handleStart(GObject *object, GAsyncResult *res)
 {
   g_autoptr(GError) error = nullptr;
 
-#ifdef HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
   LOG_DEBUG("portal input capture session initialized");
   if (!xdp_input_capture_session_start_finish(m_session, res, &error)) {
     LOG_ERR("failed to start input capture session, quitting: %s", error->message);
@@ -376,7 +373,6 @@ void PortalInputCapture::handleStart(GObject *object, GAsyncResult *res)
   if (!restoreToken.isEmpty()) {
     Settings::setValue(Settings::Server::XdpRestoreToken, restoreToken);
   }
-#endif
   setupSession(m_session);
 }
 
@@ -567,7 +563,6 @@ gboolean PortalInputCapture::initSession()
 {
   LOG_DEBUG("setting up input capture session");
   XdpInputCaptureSession *session;
-#ifdef HAVE_LIBPORTAL_INPUTCAPTURE_RESTORE
   g_autoptr(GError) error = nullptr;
 
   m_portalVersion = xdp_portal_get_input_capture_version_sync(
@@ -623,19 +618,6 @@ gboolean PortalInputCapture::initSession()
     );
     break;
   }
-#else
-  xdp_portal_create_input_capture_session(
-      m_portal,
-      nullptr, // parent
-      static_cast<XdpInputCapability>(XDP_INPUT_CAPABILITY_KEYBOARD | XDP_INPUT_CAPABILITY_POINTER),
-      nullptr, // cancellable
-      [](GObject *obj, GAsyncResult *res, gpointer data) {
-        static_cast<PortalInputCapture *>(data)->handleInitSession(obj, res);
-      },
-      this
-  );
-#endif
-
   return false;
 }
 
