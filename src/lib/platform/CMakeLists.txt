@@ -25,7 +25,6 @@ if(UNIX AND NOT APPLE)
   cmake_push_check_state(RESET)
   set(CMAKE_REQUIRED_INCLUDES "${CMAKE_REQUIRED_INCLUDES};${LIBPORTAL_INCLUDE_DIRS};")
   set(CMAKE_REQUIRED_LIBRARIES "${CMAKE_REQUIRED_LIBRARIES};${LIBPORTAL_LINK_LIBRARIES};")
-  check_symbol_exists(xdp_session_request_clipboard "libportal/portal-helpers.h;libportal/clipboard.h" HAVE_LP_CLIPBOARD)
   check_symbol_exists(xdp_global_shortcut_new "libportal/globalshortcuts.h" HAVE_LP_SHORTCUTS)
   cmake_pop_check_state()
 endif()
@@ -168,18 +167,14 @@ elseif(UNIX)
         PortalInputCapture.h
         PortalRemoteDesktop.cpp
         PortalRemoteDesktop.h
+        PortalClipboard.cpp
+        PortalClipboard.h
       )
-      if(HAVE_LP_CLIPBOARD)
-        list(APPEND PLATFORM_SOURCES
-          PortalClipboard.cpp
-          PortalClipboard.h
-        )
-      endif()
       if(HAVE_LP_SHORTCUTS)
-        list(APPEND PLATFORM_SOURCES
-          PortalGlobalShortcuts.cpp
-          PortalGlobalShortcuts.h
-        )
+      list(APPEND PLATFORM_SOURCES
+        PortalGlobalShortcuts.cpp
+        PortalGlobalShortcuts.h
+      )
       endif()
     endif()
   endif()
@@ -201,9 +196,6 @@ if(UNIX)
       target_compile_definitions(platform PRIVATE HAVE_XKB_KEYMAP_MOD_GET_MASK=1)
     endif()
     target_compile_definitions(platform PUBLIC WINAPI_LIBEI WINAPI_LIBPORTAL)
-    if (HAVE_LP_CLIPBOARD)
-      target_compile_definitions(platform PUBLIC HAVE_LIBPORTAL_CLIPBOARD)
-    endif()
     if (HAVE_LP_SHORTCUTS)
       target_compile_definitions(platform PUBLIC HAVE_LIBPORTAL_SHORTCUTS)
     endif()

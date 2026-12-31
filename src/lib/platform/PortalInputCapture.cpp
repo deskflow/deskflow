@@ -14,10 +14,7 @@
 #include "common/Settings.h"
 #include "deskflow/ClipboardTypes.h"
 #include "platform/EiClipboard.h"
-
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -210,9 +207,7 @@ PortalInputCapture::~PortalInputCapture()
     g_signal_handler_disconnect(m_session, m_signals.at(Activated));
     g_signal_handler_disconnect(m_session, m_signals.at(Deactivated));
     g_signal_handler_disconnect(m_session, m_signals.at(ZonesChanged));
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
     g_signal_handler_disconnect(parentSession, m_signals.at(SelectionTransfer));
-#endif
     g_object_unref(m_session);
   }
 
@@ -251,14 +246,11 @@ void PortalInputCapture::handleSessionClosed(XdpSession *session)
 
 void PortalInputCapture::claimClipboardOwnership([[maybe_unused]] XdpSession *session) const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   PortalClipboard::claimOwnership(m_clipboard, session);
-#endif
 }
 
 void PortalInputCapture::readClipboardSelection(XdpSession *session) const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   const qint64 maxBytes = static_cast<qint64>(m_computer->maximumClipboardSize()) * 1024;
   LOG_DEBUG("clipboard read cap: %lld bytes", static_cast<long long>(maxBytes));
 
@@ -270,24 +262,15 @@ void PortalInputCapture::readClipboardSelection(XdpSession *session) const
 
   if (PortalClipboard::readSelectionIntoCache(m_clipboard, session, mimeTypes, maxBytes))
     m_computer->sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
-#else
-  (void)session;
-#endif
 }
 
 void PortalInputCapture::handleSelectionTransfer(XdpSession *session, const char *mimeType, uint32_t serial) const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (m_isActive) {
     LOG_DEBUG("skipping clipboard selection transfer, clipboard is active");
     return;
   }
   PortalClipboard::serveSelectionTransfer(m_clipboard, session, mimeType, serial);
-#else
-  (void)session;
-  (void)mimeType;
-  (void)serial;
-#endif
 }
 
 void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
@@ -295,7 +278,6 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
   g_autoptr(GError) error = nullptr;
   XdpSession *parentSession = xdp_input_capture_session_get_session(session);
 
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (!xdp_session_is_clipboard_enabled(parentSession) && m_portalVersion > 1) {
     if (Settings::value(Settings::Server::XdpClipboardRetried).toBool()) {
       // some backends never report clipboard enabled even when granted; don't loop forever
@@ -310,7 +292,6 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
       return;
     }
   }
-#endif
 
   auto fd = xdp_input_capture_session_connect_to_eis(session, &error);
   if (fd < 0) {
@@ -331,11 +312,8 @@ void PortalInputCapture::setupSession(XdpInputCaptureSession *session)
   m_signals.at(ZonesChanged) = g_signal_connect(G_OBJECT(session), "zones-changed", G_CALLBACK(zonesChanged), this);
   m_signals.at(SessionClosed) = g_signal_connect(G_OBJECT(parentSession), "closed", G_CALLBACK(sessionClosed), this);
   handleZonesChanged(session, nullptr);
-
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   m_signals.at(SelectionTransfer) =
       g_signal_connect(G_OBJECT(parentSession), "selection-transfer", G_CALLBACK(selectionTransfer), this);
-#endif
 }
 
 void PortalInputCapture::handleInitSession(GObject *object, GAsyncResult *res)
@@ -721,7 +699,6 @@ void PortalInputCapture::handleActivated(
   m_activationId = activationId;
   m_isActive = true;
 
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (m_session) {
     LOG_DEBUG("reading clipboard selection on activation");
     m_computer->sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
@@ -742,7 +719,6 @@ void PortalInputCapture::handleActivated(
   } else {
     LOG_WARN("input capture activated without a session, skipping clipboard read");
   }
-#endif
 }
 
 void PortalInputCapture::handleDeactivated(

@@ -11,10 +11,7 @@
 #include "base/Log.h"
 #include "base/TMethodJob.h"
 #include "common/Settings.h"
-
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
-#endif
 
 namespace deskflow {
 
@@ -98,7 +95,6 @@ void PortalRemoteDesktop::handleSessionStarted(GObject *object, GAsyncResult *re
     return;
   }
 
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (!xdp_session_is_clipboard_enabled(session)) {
     if (Settings::value(Settings::Client::XdpClipboardRetried).toBool()) {
       // some backends never report clipboard enabled even when granted; don't loop forever
@@ -126,7 +122,6 @@ void PortalRemoteDesktop::handleSessionStarted(GObject *object, GAsyncResult *re
       return;
     }
   }
-#endif
 
   free(m_sessionRestoreToken);
   m_sessionRestoreToken = xdp_session_get_restore_token(session);
@@ -176,13 +171,11 @@ void PortalRemoteDesktop::handleInitSession(GObject *object, GAsyncResult *res)
   // the static function
   m_sessionSignalId = g_signal_connect(G_OBJECT(session), "closed", G_CALLBACK(handleSessionClosedCallback), this);
 
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   xdp_session_request_clipboard(session);
   m_selectionTransferSignalId =
       g_signal_connect(G_OBJECT(session), "selection-transfer", G_CALLBACK(selectionTransferCallback), this);
   m_selectionOwnerChangedSignalId =
       g_signal_connect(G_OBJECT(session), "selection-owner-changed", G_CALLBACK(selectionOwnerChangedCallback), this);
-#endif
 
   LOG_DEBUG("portal remote desktop session starting");
   xdp_session_start(
@@ -229,7 +222,6 @@ void PortalRemoteDesktop::glibThread(const void *)
 
 void PortalRemoteDesktop::claimClipboard() const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (!m_session) {
     LOG_DEBUG("portal remote desktop clipboard claim deferred, no session yet");
     return;
@@ -239,23 +231,15 @@ void PortalRemoteDesktop::claimClipboard() const
     return;
   }
   PortalClipboard::claimOwnership(m_computer->getClipboardCache(), m_session);
-#endif
 }
 
 void PortalRemoteDesktop::handleSelectionTransfer(XdpSession *session, const char *mimeType, uint32_t serial) const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   PortalClipboard::serveSelectionTransfer(m_computer->getClipboardCache(), session, mimeType, serial);
-#else
-  (void)session;
-  (void)mimeType;
-  (void)serial;
-#endif
 }
 
 void PortalRemoteDesktop::handleSelectionOwnerChanged(XdpSession *session, char **mimeTypes, gboolean isOwner) const
 {
-#ifdef HAVE_LIBPORTAL_CLIPBOARD
   if (isOwner) {
     LOG_DEBUG("portal remote desktop selection owner changed, we own it, ignoring");
     return;
@@ -264,11 +248,6 @@ void PortalRemoteDesktop::handleSelectionOwnerChanged(XdpSession *session, char 
   const qint64 maxBytes = static_cast<qint64>(m_computer->maximumClipboardSize()) * 1024;
   if (PortalClipboard::readSelectionIntoCache(m_computer->getClipboardCache(), session, mimeTypes, maxBytes))
     m_computer->sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
-#else
-  (void)session;
-  (void)mimeTypes;
-  (void)isOwner;
-#endif
 }
 
 } // namespace deskflow
