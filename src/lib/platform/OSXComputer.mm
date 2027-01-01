@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -36,6 +36,7 @@
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
+#include <cstdlib>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
@@ -596,6 +597,15 @@ void OSXComputer::fakeMouseMove(int32_t x, int32_t y)
   m_xCursor = static_cast<int32_t>(pos.x);
   m_yCursor = static_cast<int32_t>(pos.y);
   m_cursorPosValid = true;
+
+  // the server only knows the rectangle around all displays, so its cursor can go where there is no display and
+  // must then be moved all the way back. sending our info again makes it use the real (clamped) position.
+  // the tolerance limits how often we do this since mouse motion is ignored until the server acknowledges.
+  constexpr int32_t ResyncTolerance = 16;
+  if (!m_isPrimary && (std::abs(x - m_xCursor) >= ResyncTolerance || std::abs(y - m_yCursor) >= ResyncTolerance)) {
+    LOG_DEBUG("cursor clamped from %d,%d to %d,%d, resyncing server", x, y, m_xCursor, m_yCursor);
+    sendEvent(EventTypes::ComputerShapeChanged);
+  }
 }
 
 void OSXComputer::fakeMouseRelativeMove(int32_t dx, int32_t dy) const
