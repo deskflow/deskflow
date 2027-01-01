@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers.
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers.
  * SPDX-FileCopyrightText: (C) 2012 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -25,8 +25,8 @@
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
 
-#ifdef _WIN32
 #include <algorithm>
+#ifdef _WIN32
 #include <array>
 #endif
 #include <cmath>
@@ -98,6 +98,10 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       EventTypes::PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget(),
       [this](const auto &) { onScreensaver(false); }
   );
+  m_events->addHandler(
+      EventTypes::PrimaryComputerScreenUnlocked, m_primaryClient->getEventTarget(),
+      [this](const auto &) { handlePrimaryScreenUnlocked(); }
+  );
   m_events->addHandler(EventTypes::ServerSwitchToComputer, m_inputFilter, [this](const auto &e) {
     handleSwitchToComputerEvent(e);
   });
@@ -164,6 +168,7 @@ Server::~Server()
   m_events->removeHandler(PrimaryComputerWheel, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverActivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget());
+  m_events->removeHandler(PrimaryComputerScreenUnlocked, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerFakeInputBegin, m_inputFilter);
   m_events->removeHandler(PrimaryComputerFakeInputEnd, m_inputFilter);
   m_events->removeHandler(Timer, this);
@@ -1275,6 +1280,41 @@ void Server::handleWheelEvent(const Event &event)
 {
   const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
   onMouseWheel(info->m_xDelta, info->m_yDelta);
+}
+
+void Server::handlePrimaryScreenUnlocked()
+{
+  // Clear saved screensaver state so a later deactivation cannot bounce focus back to a client.
+  m_activeSaver = nullptr;
+
+  if (m_active == m_primaryClient) {
+    return;
+  }
+
+  LOG_INFO("primary screen unlocked, returning cursor to primary computer");
+
+  int32_t origX = 0;
+  int32_t origY = 0;
+  m_primaryClient->getCursorPos(origX, origY);
+
+  int32_t sx = 0;
+  int32_t sy = 0;
+  int32_t sw = 0;
+  int32_t sh = 0;
+  m_primaryClient->getShape(sx, sy, sw, sh);
+
+  const int32_t zoneSize = getJumpZoneSize(m_primaryClient);
+  int32_t x = origX;
+  int32_t y = origY;
+  if (sw > 2 * zoneSize && sh > 2 * zoneSize) {
+    x = std::clamp(x, sx + zoneSize, sx + sw - 1 - zoneSize);
+    y = std::clamp(y, sy + zoneSize, sy + sh - 1 - zoneSize);
+  } else {
+    m_primaryClient->getCursorCenter(x, y);
+  }
+
+  const bool keepCursorPos = (x == origX && y == origY);
+  switchComputer(m_primaryClient, x, y, keepCursorPos);
 }
 
 void Server::handleSwitchWaitTimeout()
