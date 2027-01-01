@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -19,6 +19,7 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
 #include <map>
 #include <memory>
@@ -96,6 +97,22 @@ public:
   std::string getSecureInputApp() const override;
 
   void waitForCarbonLoop() const;
+
+  struct OffscreenDeltaState
+  {
+    bool hasLastPos = false;
+    CGPoint lastPos = CGPointZero;
+
+    void reset()
+    {
+      hasLastPos = false;
+      lastPos = CGPointZero;
+    }
+  };
+
+  static bool resolveOffscreenMouseDelta(
+      int32_t rawDx, int32_t rawDy, CGPoint eventPos, OffscreenDeltaState &state, int32_t &outDx, int32_t &outDy
+  );
 
 protected:
   // IPlatformComputer overrides
@@ -236,6 +253,8 @@ private:
   // mouse state
   mutable int32_t m_xCursor, m_yCursor;
   mutable bool m_cursorPosValid;
+  OffscreenDeltaState m_offscreenDeltaState;
+  std::atomic<bool> m_resetOffscreenDeltaState{true};
 
   // mouse event number (needed for macOS 27)
   uint32_t m_mouseEventNumber = 0;

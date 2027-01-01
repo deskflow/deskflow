@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -36,6 +36,7 @@
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
+#include <cmath>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
@@ -784,11 +785,13 @@ void OSXComputer::disable()
     m_axTimer = nullptr;
   }
 
+  m_resetOffscreenDeltaState.store(true, std::memory_order_release);
   m_isOnComputer = m_isPrimary;
 }
 
 void OSXComputer::enter()
 {
+  m_resetOffscreenDeltaState.store(true, std::memory_order_release);
   m_isOnComputer = true;
   showCursor();
 
@@ -830,6 +833,7 @@ void OSXComputer::leave()
   }
 
   // now off computer
+  m_resetOffscreenDeltaState.store(true, std::memory_order_release);
   m_isOnComputer = false;
 }
 
@@ -985,6 +989,46 @@ void OSXComputer::handleSystemEvent(const Event &event)
   }
 }
 
+bool OSXComputer::resolveOffscreenMouseDelta(
+    int32_t rawDx, int32_t rawDy, CGPoint eventPos, OffscreenDeltaState &state, int32_t &outDx, int32_t &outDy
+)
+{
+  if (rawDx != 0 || rawDy != 0) {
+    state.reset();
+    outDx = rawDx;
+    outDy = rawDy;
+    return true;
+  }
+
+  if (!std::isfinite(eventPos.x) || !std::isfinite(eventPos.y)) {
+    outDx = 0;
+    outDy = 0;
+    return false;
+  }
+
+  if (!state.hasLastPos) {
+    state.lastPos = eventPos;
+    state.hasLastPos = true;
+    outDx = 0;
+    outDy = 0;
+    return false;
+  }
+
+  const auto dx = static_cast<int32_t>(std::lround(eventPos.x - state.lastPos.x));
+  const auto dy = static_cast<int32_t>(std::lround(eventPos.y - state.lastPos.y));
+  if (dx == 0 && dy == 0) {
+    outDx = 0;
+    outDy = 0;
+    return false;
+  }
+
+  state.lastPos.x += static_cast<double>(dx);
+  state.lastPos.y += static_cast<double>(dy);
+  outDx = dx;
+  outDy = dy;
+  return true;
+}
+
 bool OSXComputer::onMouseMove(CGEventRef event)
 {
   if (m_isOnComputer) {
@@ -1010,14 +1054,19 @@ bool OSXComputer::onMouseMove(CGEventRef event)
 
     sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
   } else {
-    // motion on secondary computer.  the cursor is frozen (see leave()), so read
-    // raw deltas from the event instead of diffing position.
-    int32_t dx = (int32_t)CGEventGetIntegerValueField(event, kCGMouseEventDeltaX);
-    int32_t dy = (int32_t)CGEventGetIntegerValueField(event, kCGMouseEventDeltaY);
+    if (m_resetOffscreenDeltaState.exchange(false, std::memory_order_acq_rel)) {
+      m_offscreenDeltaState.reset();
+    }
 
-    LOG_VERBOSE("mouse delta %+d,%+d", dx, dy);
+    // Prefer raw HID deltas when present; fall back to consecutive event positions for
+    // synthetic absolute mouse events (e.g. remote desktop/VNC) that report zero deltas.
+    const auto rawDx = static_cast<int32_t>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaX));
+    const auto rawDy = static_cast<int32_t>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaY));
+    int32_t dx = 0;
+    int32_t dy = 0;
 
-    if (dx != 0 || dy != 0) {
+    if (resolveOffscreenMouseDelta(rawDx, rawDy, CGEventGetLocation(event), m_offscreenDeltaState, dx, dy)) {
+      LOG_VERBOSE("mouse delta %+d,%+d", dx, dy);
       sendEvent(EventTypes::PrimaryComputerMotionOnSecondary, MotionInfo::alloc(dx, dy));
     }
   }
