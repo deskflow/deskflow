@@ -1,5 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2023 Input-Leap Developers
  * SPDX-FileCopyrightText: (C) 2013 - 2016 Synergy App Ltd
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -189,6 +190,9 @@ enum class EventTypes : uint32_t
 
   /// This event is sent when screensaver is deactivated.
   PrimaryScreenSaverDeactivated,
+
+  /// This event is sent when the primary computer's screen is unlocked.
+  PrimaryComputerScreenUnlocked,
 
   /// This event is sent when hotkey is down. Event data is a pointer to HotKeyInfo.
   PrimaryComputerHotkeyDown,

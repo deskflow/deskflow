@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 - 2026 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -35,11 +35,13 @@
 
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
+#include <Foundation/Foundation.h>
 #include <IOKit/hidsystem/event_status_driver.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
 #include <math.h>
+#include <mutex>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -83,6 +85,12 @@ void avoidHesitatingCursor();
 bool OSXComputer::s_testedForGHOM = false;
 bool OSXComputer::s_hasGHOM = false;
 
+struct OSXComputer::ScreenLockCallbackState
+{
+  std::mutex mutex;
+  OSXComputer *computer = nullptr;
+};
+
 OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSync)
     : PlatformComputer(events),
       m_isPrimary(isPrimary),
@@ -94,6 +102,7 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
       m_sequenceNumber(0),
       m_screensaver(nullptr),
       m_screensaverNotify(false),
+      m_screenLocked(isPrimary && isSessionScreenLocked()),
       m_ownClipboard(false),
       m_clipboardTimer(nullptr),
       m_axTimer(nullptr),
@@ -698,6 +707,8 @@ void OSXComputer::enable()
 
   if (m_isPrimary) {
     // FIXME -- start watching jump zones
+    m_screenLocked.store(isSessionScreenLocked(), std::memory_order_release);
+    installScreenLockObservers();
 
     // kCGEventTapOptionDefault = 0x00000000 (Missing in 10.4, so specified literally)
     m_eventTapPort = CGEventTapCreate(
@@ -748,6 +759,7 @@ void OSXComputer::enable()
 
 void OSXComputer::disable()
 {
+  removeScreenLockObservers();
   showCursor();
 
   // FIXME -- stop watching jump zones, stop capturing input
@@ -813,6 +825,10 @@ void OSXComputer::enter()
 
 bool OSXComputer::canLeave()
 {
+  if (m_isPrimary && (m_screenLocked.load(std::memory_order_acquire) || isSessionScreenLocked())) {
+    LOG_DEBUG("cannot leave primary computer while screen is locked");
+    return false;
+  }
   return true;
 }
 
@@ -988,6 +1004,10 @@ void OSXComputer::handleSystemEvent(const Event &event)
 bool OSXComputer::onMouseMove(CGEventRef event)
 {
   if (m_isOnComputer) {
+    if (shouldSuppressPrimaryMotion(m_isOnComputer, m_screenLocked.load(std::memory_order_acquire))) {
+      return true;
+    }
+
     // motion on primary computer.  the event may have been queued a while, so
     // query the live cursor position rather than the stale event position.
     CGEventRef posEvent = CGEventCreate(NULL);
@@ -1513,6 +1533,112 @@ void OSXComputer::handleConfirmSleep(const Event &event)
       IOAllowPowerChange(m_pmRootPort, messageArg);
     }
   }
+}
+
+bool OSXComputer::isSessionScreenLocked(CFDictionaryRef sessionDict)
+{
+  if (sessionDict == nullptr) {
+    return false;
+  }
+
+  const void *value = CFDictionaryGetValue(sessionDict, CFSTR("CGSSessionScreenIsLocked"));
+  if (value == nullptr) {
+    return false;
+  }
+
+  const CFTypeID typeID = CFGetTypeID(value);
+  if (typeID == CFBooleanGetTypeID()) {
+    return CFBooleanGetValue(static_cast<CFBooleanRef>(value));
+  }
+  if (typeID == CFNumberGetTypeID()) {
+    int locked = 0;
+    return CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberIntType, &locked) && locked != 0;
+  }
+  return false;
+}
+
+bool OSXComputer::isSessionScreenLocked()
+{
+  CFDictionaryRef sessionDict = CGSessionCopyCurrentDictionary();
+  if (sessionDict == nullptr) {
+    return false;
+  }
+
+  const bool locked = isSessionScreenLocked(sessionDict);
+  CFRelease(sessionDict);
+  return locked;
+}
+
+bool OSXComputer::shouldSuppressPrimaryMotion(bool isOnComputer, bool screenLocked)
+{
+  return isOnComputer && screenLocked;
+}
+
+void OSXComputer::installScreenLockObservers()
+{
+  removeScreenLockObservers();
+
+  m_screenLockCallbackState = std::make_shared<ScreenLockCallbackState>();
+  m_screenLockCallbackState->computer = this;
+
+  @autoreleasepool {
+    NSDistributedNotificationCenter *center = [NSDistributedNotificationCenter defaultCenter];
+    auto state = m_screenLockCallbackState;
+    m_screenLockedObserver = [[center addObserverForName:@"com.apple.screenIsLocked"
+                                                  object:nil
+                                                   queue:nil
+                                              usingBlock:^(NSNotification *) {
+                                                std::scoped_lock lock(state->mutex);
+                                                if (state->computer != nullptr) {
+                                                  state->computer->onScreenLocked();
+                                                }
+                                              }] retain];
+    m_screenUnlockedObserver = [[center addObserverForName:@"com.apple.screenIsUnlocked"
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *) {
+                                                  std::scoped_lock lock(state->mutex);
+                                                  if (state->computer != nullptr) {
+                                                    state->computer->onScreenUnlocked();
+                                                  }
+                                                }] retain];
+  }
+}
+
+void OSXComputer::removeScreenLockObservers()
+{
+  if (m_screenLockCallbackState) {
+    std::scoped_lock lock(m_screenLockCallbackState->mutex);
+    m_screenLockCallbackState->computer = nullptr;
+  }
+  m_screenLockCallbackState.reset();
+
+  @autoreleasepool {
+    NSDistributedNotificationCenter *center = [NSDistributedNotificationCenter defaultCenter];
+    if (m_screenLockedObserver != nullptr) {
+      [center removeObserver:(id)m_screenLockedObserver];
+      [(id)m_screenLockedObserver release];
+      m_screenLockedObserver = nullptr;
+    }
+    if (m_screenUnlockedObserver != nullptr) {
+      [center removeObserver:(id)m_screenUnlockedObserver];
+      [(id)m_screenUnlockedObserver release];
+      m_screenUnlockedObserver = nullptr;
+    }
+  }
+}
+
+void OSXComputer::onScreenLocked()
+{
+  m_screenLocked.store(true, std::memory_order_release);
+  LOG_DEBUG("screen locked");
+}
+
+void OSXComputer::onScreenUnlocked()
+{
+  m_screenLocked.store(false, std::memory_order_release);
+  LOG_DEBUG("screen unlocked");
+  sendEvent(EventTypes::PrimaryComputerScreenUnlocked);
 }
 
 bool OSXComputer::checkAXPermissions()

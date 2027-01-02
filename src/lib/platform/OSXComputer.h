@@ -1,6 +1,6 @@
 /*
  * Deskflow -- mouse and keyboard sharing utility
- * SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2025 - 2027 Deskflow Developers
  * SPDX-FileCopyrightText: (C) 2012 - 2016 Synergy App Ltd
  * SPDX-FileCopyrightText: (C) 2004 Chris Schoeneman
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
@@ -19,6 +19,7 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
 #include <map>
 #include <memory>
@@ -97,6 +98,10 @@ public:
 
   void waitForCarbonLoop() const;
 
+  static bool isSessionScreenLocked(CFDictionaryRef sessionDict);
+  static bool isSessionScreenLocked();
+  static bool shouldSuppressPrimaryMotion(bool isOnComputer, bool screenLocked);
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &e) override;
@@ -157,6 +162,10 @@ private:
   void handlePowerChangeRequest(natural_t messageType, void *messageArgument);
 
   void handleConfirmSleep(const Event &event);
+  void installScreenLockObservers();
+  void removeScreenLockObservers();
+  void onScreenLocked();
+  void onScreenUnlocked();
 
   bool checkAXPermissions();
 
@@ -262,6 +271,12 @@ private:
   // screen saver stuff
   OSXScreenSaver *m_screensaver;
   bool m_screensaverNotify;
+
+  struct ScreenLockCallbackState;
+  std::shared_ptr<ScreenLockCallbackState> m_screenLockCallbackState;
+  std::atomic<bool> m_screenLocked{false};
+  void *m_screenLockedObserver = nullptr;
+  void *m_screenUnlockedObserver = nullptr;
 
   // clipboard stuff
   bool m_ownClipboard;
