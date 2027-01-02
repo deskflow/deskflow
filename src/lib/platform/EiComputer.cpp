@@ -64,9 +64,7 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
     if (isPrimary) {
       // Portal input capture manages its own clipboard
       m_portalInputCapture = new PortalInputCapture(this, m_events);
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
       m_portalGlobalShortcuts = new PortalGlobalShortcuts(this, m_events);
-#endif
     } else {
       m_events->addHandler(EventTypes::EISessionClosed, getEventTarget(), [this](const auto &) {
         handlePortalSessionClosed();
@@ -103,9 +101,7 @@ EiComputer::~EiComputer()
   delete m_keyState;
   delete m_clipboard;
 
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
   delete m_portalGlobalShortcuts;
-#endif
   delete m_portalInputCapture;
   delete m_portalRemoteDesktop;
 }
@@ -262,7 +258,6 @@ void EiComputer::unregisterHotKey(uint32_t id)
 
 void EiComputer::updatePortalGlobalShortcuts()
 {
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
   if (!m_portalGlobalShortcuts) {
     return;
   }
@@ -281,7 +276,6 @@ void EiComputer::updatePortalGlobalShortcuts()
   }
 
   m_portalGlobalShortcuts->setHotKeys(std::move(hotkeys));
-#endif
 }
 
 void EiComputer::fakeInputBegin()
@@ -1131,7 +1125,6 @@ std::uint32_t EiComputer::HotKeySet::findByMask(std::uint32_t mask) const
   return 0;
 }
 
-#ifdef HAVE_LIBPORTAL_SHORTCUTS
 const std::vector<PortalGlobalShortcuts::HotKey> EiComputer::HotKeySet::getPortalHotKeys() const
 {
   std::vector<PortalGlobalShortcuts::HotKey> portalHotKeys;
@@ -1146,6 +1139,5 @@ const std::vector<PortalGlobalShortcuts::HotKey> EiComputer::HotKeySet::getPorta
   }
   return portalHotKeys;
 }
-#endif
 
 } // namespace deskflow

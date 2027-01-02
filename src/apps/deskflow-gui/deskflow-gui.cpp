@@ -51,11 +51,6 @@ int main(int argc, char *argv[])
   QLoggingCategory::setFilterRules(QStringLiteral("qt.gui.icc=false"));
 #endif
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
-  if (QT_VERSION < QT_VERSION_CHECK(6, 10, 0))
-    deskflow::platform::setAppId();
-#endif
-
   QCoreApplication::setApplicationName(kAppName);
   QCoreApplication::setOrganizationName(kAppName);
   QCoreApplication::setApplicationVersion(kVersion);
